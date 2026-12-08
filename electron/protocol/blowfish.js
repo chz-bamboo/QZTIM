@@ -2,7 +2,7 @@
 
 // 纯 JS Blowfish 实现（不依赖 Node/OpenSSL 的 legacy provider，Electron 打包后开箱即用）
 // 标准算法：16 轮 Feistel，P[18] + S[4][256]，初始常量取 π 的十六进制小数。
-// 飞秋群聊室用 Blowfish-CBC、IV=0、key=发送方 MAC 的 12 位 ASCII，故这里提供 CBC 封装。
+// 兼容加密群聊室用 Blowfish-CBC、IV=0、key=发送方 MAC 的 12 位 ASCII，故这里提供 CBC 封装。
 
 const { INIT_HEX } = require('./bf-init');
 
@@ -109,7 +109,7 @@ class Blowfish {
   }
 }
 
-// 飞秋的 Blowfish 使用 CBC 模式、IV 全 0、尾部补 0 到 8 的倍数（PKCS5 在飞秋实现中等价于补零）
+// 原版客户端的 Blowfish 使用 CBC 模式、IV 全 0、尾部补 0 到 8 的倍数（PKCS5 在原版客户端实现中等价于补零）
 function encryptCBC(plaintext, key) {
   const bf = new Blowfish(key);
   const pad = (8 - (plaintext.length % 8)) % 8;

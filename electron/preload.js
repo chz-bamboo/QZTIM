@@ -38,4 +38,7 @@ contextBridge.exposeInMainWorld('qztim', {
     return () => ipcRenderer.removeListener('app:event', listener);
   },
   rendererReady: () => ipcRenderer.invoke('app:renderer-ready'),
+  // 语言包：列表 / 当前语言 / 切换（切换后主进程会广播 i18n 事件）
+  i18nInfo: () => ipcRenderer.invoke('i18n:info'),
+  setLocale: (locale) => ipcRenderer.invoke('i18n:set', locale),
 });

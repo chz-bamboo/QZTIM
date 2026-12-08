@@ -30,6 +30,7 @@ const { loadConfig, saveConfig } = require('../electron/store/config');
 const {
   DEFAULT_HOTKEY, normalizeHotkey, validateHotkey, toAccelerator,
 } = require('../electron/hotkey');
+const i18n = require('../electron/i18n');
 
 const results = [];
 function withTimeout(promise, ms, label) {
@@ -54,7 +55,40 @@ async function main() {
   let dA, dB, ftA, ftB, dCompat, sender, blocker;
   const stores = [];
 
-  console.log('\n齐讯 QZTIM 协议与存储自测\n');
+  console.log('\n群智讯 QZTIM 协议与存储自测\n');
+
+  await test('语言包：目录自动发现、键集合一致、占位符替换与缺键回退', () => {
+    const list = i18n.list();
+    assert.ok(list.some((l) => l.code === 'zh-CN'));
+    assert.ok(list.some((l) => l.code === 'en-US'));
+    const zh = i18n.load('zh-CN');
+    const en = i18n.load('en-US');
+    assert.ok(zh && en);
+    const zhKeys = Object.keys(zh).sort();
+    assert.deepStrictEqual(Object.keys(en).sort(), zhKeys, '中英语言包键集合必须完全一致');
+    const noHan = zhKeys.filter((k) => !k.startsWith('meta.') && !/[\u4e00-\u9fa5]/.test(zh[k]));
+    assert.ok(noHan.length <= 1, `中文包不应有大量无中文文案：${noHan.join(', ')}`);
+    assert.strictEqual(i18n.t('zh-CN', 'group.joinedToast', { id: '332464220' }), '已加入兼容群 332464220');
+    assert.strictEqual(i18n.t('en-US', 'group.joinedToast', { id: '332464220' }), 'Joined compatible group 332464220');
+    assert.strictEqual(i18n.t('en-US', 'not.a.key'), 'not.a.key');
+    assert.strictEqual(i18n.t('not-a-locale', 'app.title'), zh['app.title'], '未知语言回退到默认语言');
+  });
+
+  await test('界面文案无硬编码品牌词与旧品牌名', () => {
+    const files = [
+      'renderer/index.html', 'renderer/js/app.js', 'renderer/js/i18n.js',
+      'electron/main.js', 'electron/core.js', 'electron/store/config.js',
+      'electron/store/db.js', 'package.json',
+    ];
+    for (const rel of files) {
+      const text = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+      assert.ok(!/\u98de\u79cb|\u9f50\u8baf/.test(text), `${rel} 不应出现旧品牌词`);
+    }
+    const zhText = fs.readFileSync(path.join(__dirname, '..', 'electron/i18n/locales/zh-CN.json'), 'utf8');
+    assert.ok(!/\u98de\u79cb|\u9f50\u8baf/.test(zhText), '可见文案不应出现旧品牌词');
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+    assert.ok(pkg.description.includes('群智讯 QZTIM'));
+  });
 
   await test('全局快捷键规范化与别名', () => {
     assert.strictEqual(DEFAULT_HOTKEY, 'Ctrl+Alt+Q');
@@ -148,7 +182,7 @@ async function main() {
     stores.push(s);
   });
 
-  await test('飞秋式群聊室：远端公告登记 / 主动加入 / 退出', async () => {
+  await test('组播式群聊室：远端公告登记 / 主动加入 / 退出', async () => {
     const dir = path.join(tmp, 'rooms');
     const s = new Store();
     await s.init(dir);
@@ -172,7 +206,7 @@ async function main() {
     stores.push(s);
   });
 
-  await test('Blowfish 官方向量 + 飞秋 CBC（MAC 作 key）', () => {
+  await test('Blowfish 官方向量 + 原版客户端 CBC（MAC 作 key）', () => {
     const hx = (s) => Buffer.from(s, 'hex');
     // Eric Young / 标准 Blowfish 测试向量
     const vectors = [
@@ -194,7 +228,7 @@ async function main() {
     assert.strictEqual(decryptCBC(enc, key).toString('utf8'), plain.toString('utf8'));
   });
 
-  await test('飞秋原版群：群号换算与加密包往返', () => {
+  await test('原版兼容客户端群：群号换算与加密包往返', () => {
     assert.strictEqual(FG.groupIdToHex('332464220'), '13D1005C');
     assert.strictEqual(FG.groupIdToDec('13D1005C'), '332464220');
     assert.strictEqual(FG.groupIdToHex('13d1005c'), '13D1005C');
@@ -205,7 +239,7 @@ async function main() {
       mac: '080027090471', plaintext: plain,
     });
     const parsed = FG.parseGroupPacket(buf);
-    assert.ok(parsed, '飞秋群包应能解析');
+    assert.ok(parsed, '兼容加密群包应能解析');
     assert.strictEqual(parsed.mac, '080027090471');
     assert.strictEqual(parsed.cmd, FG.FEIQ_GROUP_CMD);
     const msg = FG.decodeGroupMessage(buf);
@@ -238,7 +272,7 @@ async function main() {
     assert.strictEqual(p.extra, '中文 UTF-8');
   });
 
-  await test('未带标志的 UTF-8 正文自动纠错（部分飞秋版本）', () => {
+  await test('未带标志的 UTF-8 正文自动纠错（部分原版客户端版本）', () => {
     const buf = buildPacket({
       user: 'u', host: 'h', cmd: CMD.BR_ENTRY,
       extra: '131XTS服务器\0', encoding: 'utf8',
@@ -276,8 +310,8 @@ async function main() {
   });
 
   await test('原版客户端广播包（无扩展）降级解析昵称', () => {
-    const r = parsePeerExtra('飞秋用户\0其他字段');
-    assert.strictEqual(r.nickname, '飞秋用户');
+    const r = parsePeerExtra('兼容客户端用户\0其他字段');
+    assert.strictEqual(r.nickname, '兼容客户端用户');
     assert.strictEqual(r.isLinux, false);
   });
 
@@ -347,8 +381,8 @@ async function main() {
     assert.strictEqual(peerOnA.user, 'bob');
   });
 
-  await test('飞秋群真实组播：加密包经 UDP 组播送达并解密出群号', async () => {
-    const MC = '239.255.99.99';       // 独立组播组，避免与飞秋 226.81.9.8:2425 冲突
+  await test('兼容加密群真实组播：加密包经 UDP 组播送达并解密出群号', async () => {
+    const MC = '239.255.99.99';       // 独立组播组，避免与原版客户端 226.81.9.8:2425 冲突
     const PORT = 24350;
     const GID = '332464220';
     const MAC = '080027090471';
@@ -370,7 +404,7 @@ async function main() {
       tx.once('error', rej);
       tx.bind(0, () => tx.send(buf, PORT, MC, (e) => e ? rej(e) : res()));
     });
-    const m = await withTimeout(got, 3000, '飞秋群组播消息');
+    const m = await withTimeout(got, 3000, '兼容加密群组播消息');
     assert.strictEqual(m.groupIdDec, GID);
     assert.strictEqual(m.text, text);
     assert.strictEqual(m.mac, MAC);
@@ -395,16 +429,16 @@ async function main() {
     await dCompat.start();
     assert.ok(dCompat.sockets.length >= 2, '应同时监听备用端口与协议端口');
 
-    // 模拟原版飞秋向协议端口广播 BR_ENTRY，验证旁听 socket 能收到
+    // 模拟原版兼容客户端向协议端口广播 BR_ENTRY，验证旁听 socket 能收到
     sender = dgram.createSocket('udp4');
     const got = new Promise((resolve) => dCompat.once('peer', resolve));
     const buf = buildPacket({
       user: 'legacy', host: 'win-pc', cmd: CMD.BR_ENTRY,
-      extra: '原版飞秋用户\0', encoding: 'gbk',
+      extra: '原版兼容客户端用户\0', encoding: 'gbk',
     });
     sender.send(buf, protocolPort, '127.0.0.1');
     const peer = await withTimeout(got, 2000, '旁听广播');
-    assert.strictEqual(peer.nickname, '原版飞秋用户');
+    assert.strictEqual(peer.nickname, '原版兼容客户端用户');
     assert.strictEqual(peer.ip, '127.0.0.1');
   });
 
@@ -486,12 +520,12 @@ async function main() {
     assert.strictEqual(loadConfig(dir).avatar, c.avatar, '随机头像应持久化，重启后不变');
   });
 
-  await test('品牌名称与打包配置一致（齐讯 QZTIM）', () => {
+  await test('品牌名称与打包配置一致（群智讯 QZTIM）', () => {
     const pkg = require('../package.json');
     assert.strictEqual(pkg.name, 'qztim');
     assert.strictEqual(pkg.build.productName, 'QZTIM');
     assert.strictEqual(pkg.build.appId, 'top.qzyian.qztim');
-    assert.ok(pkg.description.includes('齐讯 QZTIM'));
+    assert.ok(pkg.description.includes('群智讯 QZTIM'));
     assert.ok(pkg.build.nsis.artifactName.startsWith('QZTIM-'));
     assert.strictEqual(EXT_TAG, 'QZT1');
   });

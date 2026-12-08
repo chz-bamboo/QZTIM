@@ -186,7 +186,7 @@ function writePreview() {
   const cards = AVATARS.map((a) =>
     `<div class="card"><img src="${a.dataUrl}" alt="${a.name}"><span>${a.name}</span></div>`).join('');
   const html = `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><title>齐讯 QZTIM · 原创素材预览</title>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>群智讯 QZTIM · 原创素材预览</title>
 <style>
   body{margin:0;padding:36px;background:#f5f6f8;color:#1a1a1a;font-family:-apple-system,"Noto Sans CJK SC","Microsoft YaHei",sans-serif}
   h1{font-size:22px;margin:0 0 6px}h2{font-size:15px;margin:32px 0 14px;color:#4a4a50}
@@ -198,7 +198,7 @@ function writePreview() {
   .card img{width:88px;height:88px;border-radius:12px}.card span{display:block;margin-top:10px;font-size:13px;color:#4a4a50}
   .note{margin-top:28px;font-size:12px;color:#9a9a9e}
 </style></head><body>
-<h1>齐讯 QZTIM · 原创素材预览</h1>
+<h1>群智讯 QZTIM · 原创素材预览</h1>
 <p>应用图标与内置头像均由本仓库代码程序化绘制（基本几何图形），不含任何第三方素材、字体、emoji 或商标，随项目按 MIT 许可证开源。</p>
 <div class="hero"><img src="icon.png" alt="应用图标"><div><b>应用图标</b><br><span style="color:#8b8b8f;font-size:13px">圆角渐变底 + 白色 Q 字母（圆环 + 斜尾巴）<br>环内三节点代表局域网发现，尾端绿点代表在线状态<br>PNG 512×512 / ICO 16~256 / SVG</span></div></div>
 <h2>内置卡通头像（8 个）</h2>

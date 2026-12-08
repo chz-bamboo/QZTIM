@@ -7,8 +7,11 @@ const {
   globalShortcut, Tray, Menu, nativeImage,
 } = require('electron');
 const { AppCore } = require('./core');
+const i18n = require('./i18n');
 
 const isDev = process.argv.includes('--dev');
+let locale = i18n.DEFAULT_LOCALE;
+const tr = (key, vars) => i18n.t(locale, key, vars);
 const core = new AppCore();
 const {
   DEFAULT_HOTKEY, FALLBACK_HOTKEYS, normalizeHotkey, validateHotkey, toAccelerator,
@@ -39,15 +42,29 @@ if (!gotLock) {
     core.on('ui-event', ({ type, payload }) => sendEvent(type, payload));
     createTray();
     readyPromise = core.init().catch((err) => {
-      sendEvent('toast', { level: 'error', text: `初始化失败：${err.message}` });
+      sendEvent('toast', { level: 'error', text: tr('main.initFailMain', { err: err.message }) });
       return null;
     });
     // 必须等配置加载完成再注册：否则 core.config 尚未赋值，
     // 会永远回退到默认组合，导致用户在 config.json / 设置页里改的快捷键重启后失效。
     await readyPromise;
     configuredHotkey = normalizeHotkey(core.config && core.config.hotkey) || DEFAULT_HOTKEY;
+    locale = core.config && core.config.locale ? core.config.locale : i18n.DEFAULT_LOCALE;
+    refreshLocale();
     registerShortcut(configuredHotkey);
   });
+}
+
+/** 语言切换后同步主进程可见文案（窗口标题 / 托盘 / 菜单） */
+function refreshLocale() {
+  if (win && !win.isDestroyed()) win.setTitle(tr('app.title'));
+  if (!tray || tray.isDestroyed()) return;
+  updateTrayTooltip();
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: tr('main.trayToggle'), click: toggleWindow },
+    { type: 'separator' },
+    { label: tr('main.trayQuit', { app: tr('app.title') }), click: () => { isQuitting = true; app.quit(); } },
+  ]));
 }
 
 function sendEvent(type, payload) {
@@ -89,11 +106,11 @@ function registerShortcut(requested) {
   sendEvent('hotkey', { requested: wanted, active: activeHotkey, ok: !!activeHotkey, suspended: shortcutSuspended });
   if (shortcutSuspended) return false;
   if (!activeHotkey) {
-    sendEvent('toast', { level: 'warn', text: '全局快捷键均被占用，请通过托盘菜单显示主界面' });
+    sendEvent('toast', { level: 'warn', text: tr('main.hotkeyAllBusy') });
   } else if (activeHotkey !== wanted) {
     sendEvent('toast', {
       level: 'warn',
-      text: `${wanted} 已被其它程序占用，已自动切换为 ${activeHotkey}（可在设置中修改）`,
+      text: tr('main.hotkeyFallback', { wanted, active: activeHotkey }),
     });
   }
   return !!activeHotkey;
@@ -102,7 +119,7 @@ function registerShortcut(requested) {
 function updateTrayTooltip() {
   if (!tray || tray.isDestroyed()) return;
   const shown = activeHotkey || configuredHotkey || DEFAULT_HOTKEY;
-  tray.setToolTip(`齐讯 QZTIM · ${shown} 显示/隐藏`);
+  tray.setToolTip(tr('main.trayTooltip', { app: tr('app.title'), hotkey: shown }));
 }
 
 function createTray() {
@@ -114,9 +131,9 @@ function createTray() {
     tray = new Tray(img.resize({ width: 16, height: 16 }));
     updateTrayTooltip();
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: '显示 / 隐藏主界面', click: toggleWindow },
+      { label: tr('main.trayToggle'), click: toggleWindow },
       { type: 'separator' },
-      { label: '退出 齐讯 QZTIM', click: () => { isQuitting = true; app.quit(); } },
+      { label: tr('main.trayQuit', { app: tr('app.title') }), click: () => { isQuitting = true; app.quit(); } },
     ]));
     tray.on('double-click', toggleWindow);
   } catch (err) {
@@ -132,7 +149,7 @@ function createWindow() {
     height: 760,
     minWidth: 920,
     minHeight: 600,
-    title: '齐讯 QZTIM',
+    title: tr('app.title'),
     icon: iconPath(),
     backgroundColor: '#f5f6f8',
     webPreferences: {
@@ -172,18 +189,21 @@ function register(channel, handler) {
 ipcMain.handle('hotkey:update', async (_e, hotkey) => {
   const v = validateHotkey(hotkey);
   if (!v.ok) {
-    return { ok: false, active: activeHotkey, value: configuredHotkey, reason: v.reason };
+    return {
+      ok: false, active: activeHotkey, value: configuredHotkey,
+      reason: v.reason === 'format' ? tr('settings.hotkeyInvalid') : v.reason,
+    };
   }
   if (readyPromise) await readyPromise;
   // 统一在这里落盘：避免只改了运行时注册，重启后又回到旧值
   try {
     core.saveConfigPatch({ hotkey: v.value });
   } catch (err) {
-    return { ok: false, active: activeHotkey, value: configuredHotkey, reason: `保存失败：${err.message}` };
+    return { ok: false, active: activeHotkey, value: configuredHotkey, reason: tr('main.saveHotkeyFail', { err: err.message }) };
   }
   shortcutSuspended = false;
   const ok = registerShortcut(v.value);
-  return { ok, active: activeHotkey, value: v.value, reason: ok ? '' : '所有组合均被占用' };
+  return { ok, active: activeHotkey, value: v.value, reason: ok ? '' : tr('main.allBusy') };
 });
 
 ipcMain.handle('hotkey:get', () => ({ configured: configuredHotkey, active: activeHotkey }));
@@ -212,6 +232,24 @@ ipcMain.handle('app:renderer-ready', () => {
   return true;
 });
 
+register('i18n:info', () => ({
+  locale,
+  locales: i18n.list(),
+  messages: i18n.bundle(locale),
+}));
+
+// 切换语言：落盘 → 主进程文案同步 → 通知渲染进程即时重绘
+register('i18n:set', (code) => {
+  const next = String(code || '');
+  if (!i18n.load(next)) return { ok: false, locale };
+  locale = next;
+  core.saveConfigPatch({ locale: next });
+  refreshLocale();
+  const payload = { locale, locales: i18n.list(), messages: i18n.bundle(locale) };
+  sendEvent('locale', payload);
+  return { ok: true, ...payload };
+});
+
 register('app:bootstrap', () => core.bootstrap());
 register('config:update', (patch) => core.updateConfig(patch));
 register('peers:refresh', () => { core.refreshPeers(); return true; });
@@ -231,7 +269,7 @@ register('group:delete', (id) => core.deleteGroup(id));
 register('group:join-feiq', (id) => core.joinFeiqGroup(id));
 register('file:download', (args) => core.downloadFile(args));
 register('file:open', async (p) => {
-  if (!p) return '路径为空';
+  if (!p) return tr('main.openFileEmpty');
   const r = await shell.openPath(p);
   return r || 'ok';
 });
@@ -243,7 +281,7 @@ register('app:open-data-dir', () => {
 register('dialog:pick-files', async () => {
   if (!win) return [];
   const r = await dialog.showOpenDialog(win, {
-    title: '选择要发送的文件',
+    title: tr('main.pickFilesTitle'),
     properties: ['openFile', 'multiSelections'],
   });
   return r.canceled ? [] : r.filePaths;
@@ -251,7 +289,7 @@ register('dialog:pick-files', async () => {
 register('dialog:pick-dir', async () => {
   if (!win) return '';
   const r = await dialog.showOpenDialog(win, {
-    title: '选择下载目录',
+    title: tr('main.pickDirTitle'),
     properties: ['openDirectory', 'createDirectory'],
   });
   return r.canceled ? '' : r.filePaths[0];

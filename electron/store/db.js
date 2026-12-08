@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS group_members (
   group_id TEXT,
   peer_id TEXT,
   nickname TEXT DEFAULT '',
-  legacy INTEGER DEFAULT 0,      -- 1 = 手动邀请的原版飞秋/iptux 用户（降级为普通消息）
+  legacy INTEGER DEFAULT 0,      -- 1 = 手动邀请的原版兼容客户端/iptux 用户（降级为普通消息）
   PRIMARY KEY (group_id, peer_id)
 );
 `;
@@ -102,7 +102,7 @@ class Store {
     ensureColumn('groups', 'origin', "origin TEXT DEFAULT ''");
     ensureColumn('groups', 'updated_at', 'updated_at INTEGER DEFAULT 0');
     ensureColumn('group_members', 'legacy', 'legacy INTEGER DEFAULT 0');
-    ensureColumn('groups', 'kind', "kind TEXT DEFAULT 'qztim'"); // qztim | feiq（飞秋原版加密群）
+    ensureColumn('groups', 'kind', "kind TEXT DEFAULT 'qztim'"); // qztim | feiq（原版兼容客户端加密群）
     // 启动时把历史联系人置为离线，等待广播刷新
     this.db.run('UPDATE peers SET online = 0');
     this.scheduleSave();
@@ -228,7 +228,7 @@ class Store {
     this.run('DELETE FROM conversations WHERE peer_id = ?', [peerId]);
   }
 
-  // ---- 群聊室（飞秋式：可发现、可加入、成员由广播自动同步） ----
+  // ---- 群聊室（组播式：可发现、可加入、成员由广播自动同步） ----
   isGroupPeerId(peerId) {
     return String(peerId || '').startsWith('grp:');
   }
@@ -256,7 +256,7 @@ class Store {
     return this.all('SELECT * FROM group_members WHERE group_id = ? ORDER BY nickname', [id]);
   }
 
-  /** 手动邀请的原版飞秋 / iptux 成员（群消息对他们降级为普通单聊文本） */
+  /** 手动邀请的原版兼容客户端 / iptux 成员（群消息对他们降级为普通单聊文本） */
   listLegacyMembers(id) {
     return this.all('SELECT * FROM group_members WHERE group_id = ? AND legacy = 1 ORDER BY nickname', [id]);
   }
@@ -315,7 +315,7 @@ class Store {
     return this.getGroup(id);
   }
 
-  /** 登记飞秋原版群聊室（group id 为十进制群号），重复收到只更新名称 */
+  /** 登记原版兼容客户端群聊室（group id 为十进制群号），重复收到只更新名称 */
   upsertFeiqGroup(id, name) {
     if (!id) return null;
     const existing = this.getGroup(id);
@@ -323,7 +323,7 @@ class Store {
       this.run('UPDATE groups SET name = ?, updated_at = ? WHERE id = ?', [name || existing.name, Date.now(), id]);
     } else {
       this.run(`INSERT INTO groups (id, name, owner, created_at, open, mcast, joined, origin, updated_at, kind)
-        VALUES (?, ?, '', ?, 1, '', 1, '', ?, 'feiq')`, [id, name || `飞秋群 ${id}`, Date.now(), Date.now()]);
+        VALUES (?, ?, '', ?, 1, '', 1, '', ?, 'feiq')`, [id, name || `兼容群 ${id}`, Date.now(), Date.now()]);
     }
     return this.getGroup(id);
   }

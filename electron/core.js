@@ -10,12 +10,13 @@ const { Messenger } = require('./protocol/messenger');
 const { FileTransfer } = require('./protocol/filetransfer');
 const { CMD, DEFAULT_MCAST_ADDR } = require('./protocol/constants');
 const { nextPacketNo } = require('./protocol/packet');
+const i18n = require('./i18n');
 const {
   FEIQ_MCAST_ADDR, groupIdToHex, groupIdToDec,
   buildGroupPlaintext, buildGroupPacket,
 } = require('./protocol/feiqgroup');
 
-// 探测端口是否可用于 TCP 监听（Windows 上原版飞秋常占用 2425）
+// 探测端口是否可用于 TCP 监听（Windows 上原版客户端常占用 2425）
 function probePort(port) {
   return new Promise((resolve) => {
     const s = net.createServer();
@@ -59,6 +60,11 @@ class AppCore extends EventEmitter {
     this.emit('ui-event', { type, payload });
   }
 
+  /** 按当前语言翻译可见文案 */
+  t(key, vars) {
+    return i18n.t(this.config && this.config.locale, key, vars);
+  }
+
   async init() {
     this.config = loadConfig();
     this.store = new Store();
@@ -99,21 +105,24 @@ class AppCore extends EventEmitter {
     this.bindEvents();
     this.fileTransfer.on('error', (err) => this.emit('debug', `file server: ${err.message}`));
     await this.fileTransfer.start().catch((err) => {
-      this.emitUI('toast', { level: 'warn', text: `文件服务端口占用：${err.message}` });
+      this.emitUI('toast', { level: 'warn', text: this.t('status.filePortBusy', { err: err.message }) });
     });
     if (this.fileTransfer.port) this.discovery.filePort = this.fileTransfer.port;
     await this.discovery.start().catch((err) => {
-      this.emitUI('toast', { level: 'error', text: `UDP 绑定失败：${err.message}` });
+      this.emitUI('toast', { level: 'error', text: this.t('status.udpBindFail', { err: err.message }) });
     });
     const actual = this.discovery.bindPort;
     if (actual && actual !== c.port) {
       this.emitUI('toast', {
         level: 'warn',
-        text: `检测到 ${c.port} 端口已被占用（本机可能运行着原版飞秋），已启用兼容模式：本地监听 ${actual}，广播仍发往 ${c.port}`,
+        text: this.t('status.portBusy', { port: c.port, actual }),
       });
     }
     this.emitUI('status', {
-      text: `已上线 · ${actual !== c.port ? `兼容模式(${actual}) · ` : ''}${localIPv4Addresses().join(' / ') || '无 IPv4 地址'}`,
+      text: this.t('status.online', {
+        compat: actual !== c.port ? this.t('status.compat', { port: actual }) : '',
+        ips: localIPv4Addresses().join(' / ') || this.t('status.noIp'),
+      }),
       online: true,
     });
     return this.bootstrap();
@@ -140,10 +149,10 @@ class AppCore extends EventEmitter {
       this.emitUI('room-members', this.listGroups());
     });
     this.discovery.on('error', (err) => {
-      this.emitUI('toast', { level: 'warn', text: `网络: ${err.message}` });
+      this.emitUI('toast', { level: 'warn', text: this.t('status.network', { err: err.message }) });
     });
     this.discovery.on('debug', (msg) => this.emit('debug', msg));
-    // 飞秋原版群消息（226.81.9.8 加密组播）
+    // 原版加密群消息（226.81.9.8 加密组播）
     this.discovery.on('feiq-group-message', (msg) => this.onFeiqGroupMessage(msg));
     this.discovery.on('send-error', ({ addr, err }) => {
       // 某些网卡不允许定向广播/组播，忽略即可（群消息还有单播兜底）
@@ -210,7 +219,7 @@ class AppCore extends EventEmitter {
     const owner = g.owner || g.senderId || fromPeer.id;
     const created = this.store.createGroup({
       id: g.id,
-      name: g.name || '群聊',
+      name: g.name || this.t('chat.groupDefault'),
       owner,
       origin: owner,
       open: g.open !== false,
@@ -259,21 +268,21 @@ class AppCore extends EventEmitter {
     }
   }
 
-  // ---- 飞秋原版加密群聊室（226.81.9.8 组播 + blowfish） ----
+  // ---- 原版加密群聊室（226.81.9.8 组播 + blowfish） ----
   isFeiqGroup(groupId) {
     const g = this.store.getGroup(groupId);
     return !!(g && g.kind === 'feiq');
   }
 
-  /** 收到飞秋群消息：自动登记群、按包号去重、写入会话 */
+  /** 收到兼容群消息：自动登记群、按包号去重、写入会话 */
   onFeiqGroupMessage(msg) {
     if (!msg || !msg.groupIdDec) return;
     const groupId = msg.groupIdDec;
     if (this.isDuplicateGroupPacket(`feiq:${msg.packetNo}`)) return;
-    const g = this.store.upsertFeiqGroup(groupId, `飞秋群 ${groupId}`);
+    const g = this.store.upsertFeiqGroup(groupId, this.t('group.compatName', { id: groupId }));
     if (!g) return;
     this.publishGroupList();
-    // 只接收我已加入的飞秋群，避免陌生群刷屏；默认收到即自动加入便于直接验证
+    // 只接收我已加入的兼容群，避免陌生群刷屏；默认收到即自动加入便于直接验证
     const sender = msg.user || msg.host || msg.mac;
     this.recordMessage({
       peerId: `grp:${groupId}`, direction: 0, type: 'text', content: msg.text,
@@ -281,26 +290,26 @@ class AppCore extends EventEmitter {
     });
   }
 
-  /** 主动加入 / 登记一个飞秋群（群号为飞秋 UI 显示的十进制，如 332464220） */
+  /** 主动加入 / 登记一个兼容群（群号为原版客户端 UI 显示的十进制，如 332464220） */
   joinFeiqGroup(groupId) {
     const id = String(groupId == null ? '' : groupId).trim();
-    if (!/^\d+$/.test(id)) throw new Error('飞秋群号应为纯数字，例如 332464220');
+    if (!/^\d+$/.test(id)) throw new Error(this.t('group.idInvalid'));
     const hex = groupIdToHex(id);
-    const g = this.store.upsertFeiqGroup(id, `飞秋群 ${id}`);
+    const g = this.store.upsertFeiqGroup(id, this.t('group.compatName', { id }));
     this.store.setRoomJoined(id, true);
     this.publishGroupList();
     return { ...this.getGroup(id), hex };
   }
 
-  /** 向飞秋群发加密组播消息 */
+  /** 向兼容群发加密组播消息 */
   sendFeiqGroupText(groupId, text) {
     const id = String(groupId == null ? '' : groupId).trim();
     const hex = groupIdToHex(id);
-    if (!hex) throw new Error('无效的飞秋群号');
+    if (!hex) throw new Error(this.t('group.invalidId'));
     const mac = this.discovery.feiqMac || '000000000000';
     const packetNo = nextPacketNo();
     const seq = this.feiqSeq();
-    // 飞秋各版本对群号字段进制不一致（有_hex/有十进制），两种形式都发一遍提高兼容性；
+    // 原版各客户端对群号字段进制不一致（有_hex/有十进制），两种形式都发一遍提高兼容性；
     // 两种包用不同包号，接收端各按自己群号展示，不会重复到同一群。
     const variants = [...new Set([hex, id])];
     let ok = false;
@@ -335,7 +344,7 @@ class AppCore extends EventEmitter {
       avatars: AVATARS,
       groups: this.listGroups(),
       mcastAddr: this.config.mcastAddr || DEFAULT_MCAST_ADDR,
-      product: { nameZh: '齐讯', nameEn: 'QZTIM' },
+      product: { nameZh: '群智讯', nameEn: 'QZTIM' },
     };
   }
 
@@ -376,10 +385,10 @@ class AppCore extends EventEmitter {
     this.discovery.broadcast(CMD.BR_ENTRY, this.discovery.selfExtra());
 
     if (dirChanged) {
-      this.emitUI('toast', { level: 'warn', text: '数据目录已修改，重启应用后使用新目录' });
+      this.emitUI('toast', { level: 'warn', text: this.t('status.dataDirChanged') });
     }
     if (next.port !== before.port || next.mcastPort !== before.mcastPort || next.mcastAddr !== before.mcastAddr) {
-      this.emitUI('toast', { level: 'warn', text: '端口 / 组播地址已修改，重启应用后生效' });
+      this.emitUI('toast', { level: 'warn', text: this.t('status.portChanged') });
     }
     return next;
   }
@@ -400,7 +409,7 @@ class AppCore extends EventEmitter {
       return this.sendGroupText(gid, text);
     }
     const peer = this.getPeer(peerId);
-    if (!peer || !peer.ip) throw new Error('对方不在线或地址未知');
+    if (!peer || !peer.ip) throw new Error(this.t('error.noAddr'));
     const packetNo = this.messenger.sendText(peer, text, { readCheck: true });
     const id = this.recordMessage({
       peerId, direction: 1, type: 'text', content: text,
@@ -419,9 +428,9 @@ class AppCore extends EventEmitter {
       return this.sendGroupFiles(this.store.groupIdOf(peerId), filePaths, text);
     }
     const peer = this.getPeer(peerId);
-    if (!peer || !peer.ip) throw new Error('对方不在线或地址未知');
+    if (!peer || !peer.ip) throw new Error(this.t('error.noAddr'));
     const { packetNo, entries } = this.fileTransfer.registerFiles(filePaths);
-    // 纯标准 IPMSG 附件包，飞秋 / iptux / 飞鸽都能正常解析
+    // 纯标准 IPMSG 附件包，IPMSG / iptux / 飞鸽都能正常解析
     this.messenger.sendMessageWithFiles(peer, text, entries, packetNo);
     const ids = [];
     if (text) {
@@ -434,7 +443,7 @@ class AppCore extends EventEmitter {
     return { packetNo, ids, count: entries.length };
   }
 
-  // ---- 群聊室（飞秋式：组播 + 可搜索加入 + 成员自动同步） ----
+  // ---- 群聊室（组播： + 可搜索加入 + 成员自动同步） ----
   selfPeerId() {
     return `${this.config.user}@${this.config.host}`;
   }
@@ -478,7 +487,7 @@ class AppCore extends EventEmitter {
     return added;
   }
 
-  /** 某群的在线成员：QZTIM 由广播自动同步，其余为手动邀请的原版飞秋/iptux 用户 */
+  /** 某群的在线成员：QZTIM 由广播自动同步，其余为手动邀请的原版客户端/iptux 用户 */
   roomMembers(groupId) {
     const selfId = this.selfPeerId();
     const found = new Map();
@@ -533,7 +542,7 @@ class AppCore extends EventEmitter {
     const owner = this.selfPeerId();
     const g = this.store.createGroup({
       id: newGroupId(),
-      name: String(name || '').trim() || '新建群聊',
+      name: String(name || '').trim() || this.t('group.defaultNewName'),
       owner,
       origin: owner,
       open: open !== false,
@@ -548,7 +557,7 @@ class AppCore extends EventEmitter {
   }
 
   updateGroup(id, patch = {}) {
-    if (!this.store.getGroup(id)) throw new Error('群聊室不存在');
+    if (!this.store.getGroup(id)) throw new Error(this.t('group.notFound'));
     this.store.updateGroup(id, {
       name: patch.name,
       open: patch.open,
@@ -564,8 +573,8 @@ class AppCore extends EventEmitter {
   /** 加入局域网里发现的群 */
   joinGroup(id) {
     const g = this.store.getGroup(id);
-    if (!g) throw new Error('群聊室不存在');
-    if (Number(g.open) === 0) throw new Error('该群不开放加入');
+    if (!g) throw new Error(this.t('group.notFound'));
+    if (Number(g.open) === 0) throw new Error(this.t('group.closedError'));
     this.store.setRoomJoined(id, true);
     this.publishRooms();
     const full = this.getGroup(id);
@@ -575,7 +584,7 @@ class AppCore extends EventEmitter {
 
   /** 退出群（保留群记录，之后还能重新加入） */
   leaveGroup(id) {
-    if (!this.store.getGroup(id)) throw new Error('群聊室不存在');
+    if (!this.store.getGroup(id)) throw new Error(this.t('group.notFound'));
     this.store.setRoomJoined(id, false);
     this.publishRooms();
     this.emitUI('groups', this.listGroups());
@@ -592,7 +601,7 @@ class AppCore extends EventEmitter {
 
   groupPayload(groupId) {
     const g = this.store.getGroup(groupId);
-    if (!g) throw new Error('群聊室不存在');
+    if (!g) throw new Error(this.t('group.notFound'));
     return {
       id: groupId,
       name: g.name,
@@ -606,10 +615,10 @@ class AppCore extends EventEmitter {
 
   sendGroupText(groupId, text) {
     const g = this.store.getGroup(groupId);
-    if (!g) throw new Error('群聊室不存在');
+    if (!g) throw new Error(this.t('group.notFound'));
     const payload = this.groupPayload(groupId);
     const packetNo = nextPacketNo();
-    // 1) 组播一份：加入该组播组的所有 QZTIM 同时收到（飞秋式「发一次全群收到」）
+    // 1) 组播一份：加入该组播组的所有 QZTIM 同时收到（发一次全群收到）
     const multicast = this.messenger.sendMulticast(text, payload, packetNo, payload.mcast);
     // 2) 单播兜底：组播被交换机 / WiFi 丢弃时仍能送达；接收端按 packetNo 去重
     const targets = this.roomMembers(groupId);
@@ -617,11 +626,11 @@ class AppCore extends EventEmitter {
       if (t.isQztim) {
         this.messenger.sendText(t.peer, text, { group: payload, packetNo });
       } else {
-        // 原版飞秋 / iptux 不支持群聊室，降级为带群名前缀的普通单聊消息
+        // 原版客户端 / iptux 不支持群聊室，降级为带群名前缀的普通单聊消息
         this.messenger.sendText(t.peer, `[${payload.name}] ${text}`, { packetNo });
       }
     }
-    if (!targets.length && !multicast) throw new Error('群里没有可发送的在线成员');
+    if (!targets.length && !multicast) throw new Error(this.t('group.noMembersError'));
     const id = this.recordMessage({
       peerId: `grp:${groupId}`, direction: 1, type: 'text', content: text,
       packetNo, status: 'sending', sender: this.config.nickname, at: Date.now(),
@@ -631,10 +640,10 @@ class AppCore extends EventEmitter {
 
   sendGroupFiles(groupId, filePaths, text = '') {
     const g = this.store.getGroup(groupId);
-    if (!g) throw new Error('群聊室不存在');
+    if (!g) throw new Error(this.t('group.notFound'));
     const payload = this.groupPayload(groupId);
     const targets = this.roomMembers(groupId);
-    if (!targets.length) throw new Error('群里没有可发送的在线成员');
+    if (!targets.length) throw new Error(this.t('group.noMembersError'));
     const peerId = `grp:${groupId}`;
     const ids = [];
     let packetNo = 0;
@@ -668,7 +677,7 @@ class AppCore extends EventEmitter {
     const peer = this.getPeer(peerId);
     const meta = this.findFileMessage(messageId, packetNo, fileId);
     const ip = (meta && meta.ip && meta.ip !== 'local') ? meta.ip : (peer && peer.ip);
-    if (!ip) throw new Error('无法获取对方地址');
+    if (!ip) throw new Error(this.t('error.noDownloadAddr'));
     const result = await this.fileTransfer.requestFile({
       ip,
       port: (meta && meta.port) || (peer && peer.port) || this.config.port,

@@ -1,7 +1,7 @@
 'use strict';
 
-// IP Messenger / 飞秋 协议常量
-// 参考：IPMSG 官方 ipmsg.h（prot-eng.txt）、iptux 源码、飞秋 UDP 2425 兼容实现
+// IP Messenger / 原版客户端 协议常量
+// 参考：IPMSG 官方 ipmsg.h（prot-eng.txt）、iptux 源码、原版客户端 UDP 2425 兼容实现
 
 const IPMSG_VERSION = 1;
 const IPMSG_DEFAULT_PORT = 2425;
@@ -68,14 +68,14 @@ const FILE_ATTR = {
 const FILELIST_SEP = '\x07';
 
 // 广播包私有扩展标记（昵称/头像/分组/文件端口/群聊室）
-// 放在附加数据的后续 \0 段中；飞秋/飞鸽/iptux 只读第一段昵称、第二段分组名
+// 放在附加数据的后续 \0 段中；IPMSG/飞鸽/iptux 只读第一段昵称、第二段分组名
 const EXT_TAG = 'QZT1';
 
 // 群消息私有扩展段标记：放在 SENDMSG 附加数据的最后一个 \0 段中。
-// 只发给同样支持该扩展的 QZTIM 客户端；原版飞秋/iptux 的包里绝不能出现，否则解析崩溃。
+// 只发给同样支持该扩展的 QZTIM 客户端；原版兼容客户端/iptux 的包里绝不能出现，否则解析崩溃。
 const GROUP_TAG = 'QZTG1';
 
-// 飞秋式群聊室：组播地址（239.x 为私有管理范围，不与飞秋默认组播冲突）
+// 组播式群聊室：组播地址（239.x 为私有管理范围，不与原版客户端默认组播冲突）
 const DEFAULT_MCAST_ADDR = '239.255.42.42';
 
 // 心跳 / 用户超时

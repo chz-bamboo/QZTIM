@@ -37,16 +37,16 @@ function defaultDataDir() {
 const DEFAULTS = {
   nickname: systemUserName() || '用户',   // 未设置时默认使用系统登录用户名
   avatar: '',                       // dataURL，为空时初始化随机选一个内置头像
-  group: '',                        // 分组名（IPMSG 标准字段，飞秋/iptux 按此分组显示）
+  group: '',                        // 分组名（IPMSG 标准字段，IPMSG/iptux 按此分组显示）
   user: systemUserName() || 'user',
   host: os.hostname(),
   port: 2425,
-  encoding: 'gbk',                  // gbk = 兼容原版飞秋中文；utf8 = 对端支持 UTF8OPT 时可用
+  encoding: 'gbk',                  // gbk = 兼容原版兼容客户端中文；utf8 = 对端支持 UTF8OPT 时可用
   broadcastAddrs: [],               // 额外广播地址（跨网段/特殊网络时手动添加）
-  mcastAddr: '239.255.42.42',       // 群聊室组播地址（飞秋式群聊，发一次全群收到）
+  mcastAddr: '239.255.42.42',       // 群聊室组播地址（组播式群聊，发一次全群收到）
   mcastPort: 0,                     // 0 = 跟随 port；组播不通时自动降级为逐成员单播
-  feiqGroupEnabled: true,           // 飞秋原版加密群聊室（226.81.9.8 组播）收发
-  feiqMac: '',                      // 飞秋群加密 key（12 位 MAC，留空 = 自动取本机网卡 MAC）
+  feiqGroupEnabled: true,           // 原版兼容客户端加密群聊室（226.81.9.8 组播）收发
+  feiqMac: '',                      // 兼容加密群加密 key（12 位 MAC，留空 = 自动取本机网卡 MAC）
   downloadDir: path.join(os.homedir(), 'Downloads', 'QZTIM'),
   // QZTIM_DATA_DIR 可覆盖默认数据目录（兼容旧 LANQ_DATA_DIR；便携运行 / 自动化测试用）
   dataDir: process.env.QZTIM_DATA_DIR || process.env.LANQ_DATA_DIR || defaultDataDir(),
@@ -54,6 +54,7 @@ const DEFAULTS = {
   hotkey: 'Ctrl+Alt+Q',             // 全局快捷键（被占用时自动尝试备用组合）
   autoDownload: false,              // 收到文件是否自动下载
   theme: 'light',
+  locale: 'zh-CN',                  // 界面语言；详见 electron/i18n/locales/
 };
 
 function configPath(dataDir) {

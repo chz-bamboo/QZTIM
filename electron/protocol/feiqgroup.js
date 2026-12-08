@@ -1,26 +1,26 @@
 'use strict';
 
-// 飞秋（FeiQ）原版群聊室协议
-// 参考：飞秋群消息逆向（blog/pigercc、lyuehh）、飞秋群聊协议文档
+// 原版客户端（FeiQ）原版群聊室协议
+// 参考：兼容加密群消息逆向（blog/pigercc、lyuehh）、兼容加密群聊协议文档
 //
 // 关键点：
-//   1. 飞秋群走 UDP 组播 226.81.9.8:2425，与 IPMSG 单播体系独立
+//   1. 兼容加密群走 UDP 组播 226.81.9.8:2425，与 IPMSG 单播体系独立
 //   2. 群消息是 blowfish-CBC 加密的，key = 发送方 MAC 的 12 位 ASCII 字符串，IV=0
 //   3. 明文：QUNMSGMARK#<群号hex>_<序号>#<正文>{格式信息}
-//   4. 群号在协议里是 8 位十六进制（如 332464220 -> 13D1005C），飞秋 UI 显示十进制
+//   4. 群号在协议里是 8 位十六进制（如 332464220 -> 13D1005C），原版客户端 UI 显示十进制
 //
-// 飞秋群包文本格式（逆向样本）：
+// 兼容加密群包文本格式（逆向样本）：
 //   1_lbt6_<头像>#128#<MAC12>#0#0#<密文长度>#4001#9:<包号>:<用户名>:<主机>:4194339:<密文>
 
 const { encryptCBC, decryptCBC } = require('./blowfish');
 
 const FEIQ_MCAST_ADDR = '226.81.9.8';
 const FEIQ_MCAST_PORT = 2425;
-const FEIQ_GROUP_CMD = 4194339;      // 飞秋群消息命令字
+const FEIQ_GROUP_CMD = 4194339;      // 兼容加密群消息命令字
 const QUNMSGMARK = 'QUNMSGMARK';
 const FEIQ_LBT_VERSION = '1_lbt6_0';
 
-/** 群号：飞秋 UI 十进制 -> 协议十六进制（8 位大写） */
+/** 群号：原版客户端 UI 十进制 -> 协议十六进制（8 位大写） */
 function groupIdToHex(input) {
   const s = String(input == null ? '' : input).trim();
   if (!s) return '';
@@ -35,11 +35,11 @@ function groupIdToHex(input) {
   return s.toUpperCase();
 }
 
-/** 群号：协议字段 -> 飞秋 UI 十进制字符串（兼容 hex 与十进制两种字段形式） */
+/** 群号：协议字段 -> 原版客户端 UI 十进制字符串（兼容 hex 与十进制两种字段形式） */
 function groupIdToDec(input) {
   const s = String(input == null ? '' : input).trim();
   if (!s) return s;
-  // 含 a-f 字母，或正好 8 位（飞秋协议习惯 8 位 hex）-> 按十六进制解析
+  // 含 a-f 字母，或正好 8 位（IPMSG 扩展协议习惯 8 位 hex）-> 按十六进制解析
   const hexLike = (/[a-fA-F]/.test(s) && /^[0-9a-fA-F]+$/.test(s)) || /^\d{8}$/.test(s);
   if (hexLike) {
     try { return String(parseInt(s, 16) >>> 0); } catch (_) { /* fall through */ }
@@ -59,7 +59,7 @@ function parseGroupPlaintext(plainBuf) {
   let s;
   if (Buffer.isBuffer(plainBuf)) s = plainBuf.toString('utf8');
   else s = String(plainBuf || '');
-  // 飞秋明文可能是 GBK 中文，UTF-8 解码乱码时退回 latin1 交由上层转码
+  // 原版客户端明文可能是 GBK 中文，UTF-8 解码乱码时退回 latin1 交由上层转码
   const idx = s.indexOf(QUNMSGMARK);
   if (idx < 0) return null;
   const body = s.slice(idx + QUNMSGMARK.length + 1); // 跳过 '#'
@@ -77,7 +77,7 @@ function parseGroupPlaintext(plainBuf) {
   return { groupIdHex, seq, text, format };
 }
 
-/** 构造完整飞秋群包（Buffer），extra 为明文 Buffer */
+/** 构造完整兼容加密群包（Buffer），extra 为明文 Buffer */
 function buildGroupPacket({ packetNo, user, host, mac, avatar = 0, plaintext }) {
   const plainBuf = Buffer.isBuffer(plaintext) ? plaintext : Buffer.from(String(plaintext || ''), 'utf8');
   const cipher = encryptCBC(plainBuf, Buffer.from(mac, 'ascii'));
@@ -86,7 +86,7 @@ function buildGroupPacket({ packetNo, user, host, mac, avatar = 0, plaintext }) 
   return Buffer.concat([headBuf, cipher]);
 }
 
-/** 解析飞秋群包，返回 { packetNo, user, host, mac, cmd, plaintext, rinfo } 或 null */
+/** 解析兼容加密群包，返回 { packetNo, user, host, mac, cmd, plaintext, rinfo } 或 null */
 function parseGroupPacket(buf) {
   if (!Buffer.isBuffer(buf) || buf.length < 40) return null;
   const txt = buf.toString('latin1');
@@ -109,7 +109,7 @@ function parseGroupPacket(buf) {
   return { packetNo, user, host, mac, cmd: FEIQ_GROUP_CMD, plaintext };
 }
 
-/** 从飞秋群包解密出群消息语义 */
+/** 从兼容加密群包解密出群消息语义 */
 function decodeGroupMessage(buf) {
   const pkt = parseGroupPacket(buf);
   if (!pkt) return null;

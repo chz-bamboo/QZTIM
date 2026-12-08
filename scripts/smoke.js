@@ -134,7 +134,7 @@ async function main() {
       `document.querySelectorAll('#groupMemberPicker .member-option').length`)) || 0;
     await cdpEvaluate(page.webSocketDebuggerUrl, `document.getElementById('groupCancelBtn').click()`);
 
-    // 飞秋群：加入入口存在 → 调用 API 加入 → 校验 kind=feiq → 清理
+    // 兼容加密群：加入入口存在 → 调用 API 加入 → 校验 kind=feiq → 清理
     state.feiqEntry = await cdpEvaluate(page.webSocketDebuggerUrl,
       `!!document.querySelector('#listGroups [data-group-join-feiq]')`);
     const fgid = await cdpEvaluate(page.webSocketDebuggerUrl,
@@ -145,6 +145,24 @@ async function main() {
     await cdpEvaluate(page.webSocketDebuggerUrl,
       `window.qztim.deleteGroup('332464220').then(() => true)`, true);
     await cdpEvaluate(page.webSocketDebuggerUrl, `document.querySelector('.rail-item[data-view="chats"]').click()`);
+
+    // 语言包：切到英文 → 校验标题 / 导航 / 动态文案 → 切回中文
+    await cdpEvaluate(page.webSocketDebuggerUrl,
+      `window.qztim.setLocale('en-US').then(() => true)`, true);
+    await sleep(450);
+    state.localeEn = await cdpEvaluate(page.webSocketDebuggerUrl, `window.QZTI18n.getLocale()`);
+    state.titleEn = await cdpEvaluate(page.webSocketDebuggerUrl, `document.title`);
+    state.navEn = await cdpEvaluate(page.webSocketDebuggerUrl,
+      `document.querySelector('.rail-item[data-view="chats"]').title`);
+    state.groupNavEn = await cdpEvaluate(page.webSocketDebuggerUrl,
+      `document.querySelector('.rail-item[data-view="groups"]').title`);
+    state.localesCount = Number(await cdpEvaluate(page.webSocketDebuggerUrl,
+      `window.QZTI18n.getLocales().length`)) || 0;
+    // 恢复中文，避免污染后续验证与用户配置
+    await cdpEvaluate(page.webSocketDebuggerUrl,
+      `window.qztim.setLocale('zh-CN').then(() => true)`, true);
+    await sleep(350);
+    state.titleZh = await cdpEvaluate(page.webSocketDebuggerUrl, `document.title`);
   } catch (_) { state.avatars = 0; }
 
   console.log('页面状态：', JSON.stringify(state, null, 2));
@@ -155,6 +173,9 @@ async function main() {
     && state.groupsPanel === true && state.groupOk === true
     && state.groupListNew === true && state.groupModalOpen === true
     && state.feiqEntry === true && state.feiqGroupOk === true
+    && state.localeEn === 'en-US' && state.titleEn === 'QZTIM'
+    && state.navEn === 'Chats' && state.groupNavEn === 'Groups'
+    && state.localesCount >= 2 && state.titleZh === '群智讯 QZTIM'
     && state.railItems >= 3 && state.chatPanel
     && state.settingsPanel && state.avatarRendered
     && !!state.status && !state.status.includes('正在初始化') && !state.status.includes('失败');

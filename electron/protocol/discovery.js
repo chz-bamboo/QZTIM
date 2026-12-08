@@ -39,7 +39,7 @@ function localIPv4Addresses() {
   return list;
 }
 
-// 取本机第一个非回环网卡的 MAC（去冒号、大写），飞秋群消息用它作 blowfish key
+// 取本机第一个非回环网卡的 MAC（去冒号、大写），兼容加密群消息用它作 blowfish key
 function localMacAddress() {
   for (const addrs of Object.values(os.networkInterfaces())) {
     for (const a of addrs || []) {
@@ -79,7 +79,7 @@ class Discovery extends EventEmitter {
     this.mcastAddr = opts.mcastAddr || DEFAULT_MCAST_ADDR;
     this.mcastPort = opts.mcastPort || this.targetPort;
     this.mcastEnabled = opts.mcastEnabled !== false;
-    // 飞秋原版加密群聊室：独立组播组 226.81.9.8:2425
+    // 原版兼容客户端加密群聊室：独立组播组 226.81.9.8:2425
     this.feiqGroupEnabled = opts.feiqGroupEnabled !== false;
     this.feiqMac = String(opts.feiqMac || localMacAddress()).replace(/[^0-9a-fA-F]/g, '').toUpperCase();
     if (this.feiqMac.length !== 12) this.feiqMac = '000000000000';
@@ -109,8 +109,8 @@ class Discovery extends EventEmitter {
 
   /**
    * 附加数据布局（兼容优先）：
-   *   第 1 段 昵称      —— 飞秋/飞鸽/iptux 都读这一段
-   *   第 2 段 分组名    —— IPMSG 标准字段，飞秋/iptux 按此分组显示用户
+   *   第 1 段 昵称      —— IPMSG/飞鸽/iptux 都读这一段
+   *   第 2 段 分组名    —— IPMSG 标准字段，IPMSG/iptux 按此分组显示用户
    *   后续段 私有扩展   —— QZT1 标记 + JSON（头像、文件端口、群聊室列表）
    * 早期版本把 QZT1 直接放在第 2 段，导致对端把 "QZT1" 当成分组名，这里已修正。
    */
@@ -186,7 +186,7 @@ class Discovery extends EventEmitter {
 
     // 上线广播：宣告自己，同时触发对端 ANSENTRY 应答
     this.broadcast(CMD.BR_ENTRY, this.selfExtra());
-    // 部分飞秋客户端只在收到 ISGETLIST 后才回列表
+    // 部分兼容客户端只在收到 ISGETLIST 后才回列表
     this.broadcast(CMD.BR_ISGETLIST, this.selfExtra());
 
     this.timers.push(setInterval(() => {
@@ -219,9 +219,9 @@ class Discovery extends EventEmitter {
   }
 
   /**
-   * 加入飞秋原版群聊室组播 226.81.9.8:2425。
-   * 飞秋自己独占 2425，这里用 reuseAddr 绑定同一端口；Windows 上若仍失败则仅保留发送能力，
-   * 接收降级（可在设置里退出飞秋后重试）。
+   * 加入原版兼容客户端群聊室组播 226.81.9.8:2425。
+   * 原版客户端自己独占 2425，这里用 reuseAddr 绑定同一端口；Windows 上若仍失败则仅保留发送能力，
+   * 接收降级（可在设置里退出原版客户端后重试）。
    */
   async startFeiqGroupMulticast() {
     if (!this.feiqGroupEnabled) return;
@@ -230,20 +230,20 @@ class Discovery extends EventEmitter {
       const msg = decodeGroupMessage(buf);
       if (msg) this.emit('feiq-group-message', msg, rinfo);
     });
-    sock.on('error', (err) => this.emit('debug', `飞秋群组播 socket: ${err.message}`));
+    sock.on('error', (err) => this.emit('debug', `兼容加密群组播 socket: ${err.message}`));
     try {
       await this.bindSocket(sock, FEIQ_MCAST_PORT);
       sock.addMembership(FEIQ_MCAST_ADDR);
       this.feiqMcastSocket = sock;
-      this.emit('debug', `飞秋群组播已加入 ${FEIQ_MCAST_ADDR}:${FEIQ_MCAST_PORT} MAC=${this.feiqMac}`);
+      this.emit('debug', `兼容加密群组播已加入 ${FEIQ_MCAST_ADDR}:${FEIQ_MCAST_PORT} MAC=${this.feiqMac}`);
     } catch (err) {
-      // 绑定失败不影响其它功能：仍可用 sockets[0] 发飞秋群消息
+      // 绑定失败不影响其它功能：仍可用 sockets[0] 发兼容加密群消息
       try { sock.close(); } catch (_) { /* ignore */ }
-      this.emit('debug', `飞秋群组播监听不可用（飞秋可能占用 2425）：${err.message}`);
+      this.emit('debug', `兼容加密群组播监听不可用（原版客户端可能占用 2425）：${err.message}`);
     }
   }
 
-  /** 发送飞秋原版群消息（组播），buf 为 buildGroupPacket 的结果 */
+  /** 发送原版兼容客户端群消息（组播），buf 为 buildGroupPacket 的结果 */
   sendFeiqGroup(buf) {
     const sock = this.feiqMcastSocket || this.socket;
     if (!sock) return false;
@@ -435,7 +435,7 @@ function parsePeerExtra(extra) {
   if (segs.length && segs[0] && !matchTag(segs[0])) {
     result.nickname = segs[0].trim();
   }
-  // 第 2 段是 IPMSG 标准分组名（飞秋 / 飞鸽 / iptux 都用它分组显示）
+  // 第 2 段是 IPMSG 标准分组名（IPMSG / 飞鸽 / iptux 都用它分组显示）
   if (segs.length > 1 && segs[1] && !matchTag(segs[1]) && !segs[1].trim().startsWith('{')
       && segs[1].length <= 64 && segs[1].indexOf('\x07') === -1) {
     result.group = segs[1].trim();

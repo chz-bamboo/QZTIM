@@ -1,7 +1,7 @@
 {
   "name": "qztim",
   "version": "0.1.0",
-  "description": "齐讯 QZTIM —— 开源局域网即时通讯客户端（兼容 IPMSG / 飞秋协议）",
+  "description": "群智讯 QZTIM —— 开源局域网即时通讯客户端（兼容 IPMSG 协议）",
   "main": "electron/main.js",
   "license": "MIT",
   "author": {
@@ -63,7 +63,7 @@
       "category": "Network;InstantMessaging",
       "maintainer": "QZTIM contributors",
       "desktop": {
-        "Name": "齐讯 QZTIM",
+        "Name": "群智讯 QZTIM",
         "Comment": "局域网即时通讯",
         "Categories": "Network;InstantMessaging;"
       }

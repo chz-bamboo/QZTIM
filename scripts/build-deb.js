@@ -135,8 +135,8 @@ fs.mkdirSync(tmpDir, { recursive: true });
 const desktop = [
   '[Desktop Entry]',
   'Type=Application',
-  'Name=齐讯 QZTIM',
-  'Comment=局域网即时通讯客户端（兼容 IPMSG / 飞秋协议）',
+  'Name=群智讯 QZTIM',
+  'Comment=局域网即时通讯客户端（兼容 IPMSG 协议）',
   'Exec=/opt/QZTIM/qztim %U',
   'Icon=qztim',
   'Terminal=false',
@@ -166,8 +166,8 @@ const control = [
   `Homepage: ${pkg.homepage}`,
   `Installed-Size: ${Math.ceil(totalSize / 1024)}`,
   `Depends: ${depends}`,
-  'Description: 齐讯 QZTIM - 开源局域网即时通讯客户端',
-  ' 兼容 IPMSG / 飞秋协议，支持局域网发现、聊天、文件传输。',
+  'Description: 群智讯 QZTIM - 开源局域网即时通讯客户端',
+  ' 兼容 IPMSG 协议，支持局域网发现、聊天、文件传输。',
   '',
 ].join('\n');
 

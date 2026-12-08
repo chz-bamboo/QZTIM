@@ -68,7 +68,7 @@ function validateHotkey(input) {
     return {
       ok: false,
       value: '',
-      reason: '格式无效：需至少一个修饰键（Ctrl / Alt / Shift）加一个按键，例如 Ctrl+Alt+K',
+      reason: 'format', // 主进程按当前语言翻译（见 main.js hotkey:update）
     };
   }
   return { ok: true, value, reason: '' };

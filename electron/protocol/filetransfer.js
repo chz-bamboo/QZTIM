@@ -87,7 +87,7 @@ class FileTransfer extends EventEmitter {
       header = Buffer.concat([header, chunk]);
       if (header.length > 64 * 1024) { socket.destroy(); return; }
       // TCP 上的 GETFILEDATA 包没有结束符：以 40ms 静默作为分包边界，
-      // 既兼容分片，也兼容飞秋/飞鸽一次性写入
+      // 既兼容分片，也兼容原版客户端/飞鸽一次性写入
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         if (handled) return;
@@ -203,7 +203,7 @@ class FileTransfer extends EventEmitter {
           user: this.user,
           host: this.host,
           cmd: CMD.GETFILEDATA,
-          // offset 官方为十六进制；结尾 \0 是 IPMSG 文本包惯例，飞秋/iptux 均按此发送
+          // offset 官方为十六进制；结尾 \0 是 IPMSG 文本包惯例，IPMSG/iptux 均按此发送
           extra: `${packetNo}:${fileId}:0\0`,
           encoding: this.encoding,
         });

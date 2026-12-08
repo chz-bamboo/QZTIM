@@ -3,7 +3,7 @@
 const iconv = require('iconv-lite');
 const { IPMSG_VERSION, OPT } = require('./constants');
 
-// 中文 Windows 版飞秋默认使用 GBK；UTF8OPT 标志出现时按 UTF-8 解析
+// 中文 Windows 版原版客户端默认使用 GBK；UTF8OPT 标志出现时按 UTF-8 解析
 const DEFAULT_ENCODING = 'gbk';
 
 function encodeText(str, encoding = DEFAULT_ENCODING) {
@@ -12,7 +12,7 @@ function encodeText(str, encoding = DEFAULT_ENCODING) {
   return iconv.encode(s, 'gbk');
 }
 
-// 部分飞秋版本正文用 UTF-8 却不带 UTF8OPT，按 GBK 解会出现这批典型乱码字
+// 部分原版客户端版本正文用 UTF-8 却不带 UTF8OPT，按 GBK 解会出现这批典型乱码字
 const UTF8_MISREAD = /[鏈嶅姟鍣ㄥ锛鏄鐨勬垜浣犲ソ澶╂皵鏃堕棿鏂囦欢鏀跺埌璇峰嬁鎵撳紑]/;
 
 function decodeText(buf, encoding = DEFAULT_ENCODING) {
@@ -43,7 +43,7 @@ function splitFields(buf) {
 
 /**
  * 还原「UTF-8 字节被误当 GBK 解码后又被按 GBK 再次编码」的文本。
- * 个别飞秋客户端会出现这种双重编码，表现为昵称/正文里出现 鏈嶅姟鍣 之类的乱码字。
+ * 个别兼容客户端会出现这种双重编码，表现为昵称/正文里出现 鏈嶅姟鍣 之类的乱码字。
  */
 function fixMisreadUtf8(text) {
   if (!text || !UTF8_MISREAD.test(text)) return text;
@@ -85,7 +85,7 @@ function parsePacket(buf, encoding = DEFAULT_ENCODING) {
   const version = parseNumber(f[0]);
   const packetNo = parseNumber(f[1]);
   const cmd = parseNumber(f[4]);
-  // 飞秋带 UTF8OPT 时正文按 UTF-8 解码
+  // 原版客户端带 UTF8OPT 时正文按 UTF-8 解码
   const bodyEncoding = (cmd & OPT.UTF8OPT) ? 'utf8' : encoding;
 
   return {

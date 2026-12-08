@@ -3,6 +3,8 @@
 (function () {
   const $ = (id) => document.getElementById(id);
   const api = window.qztim;
+  const I18n = window.QZTI18n;
+  const t = (key, vars) => I18n.t(key, vars);
   const DEFAULT_HOTKEY = api.defaultHotkey || 'Ctrl+Alt+Q';
 
   const state = {
@@ -43,7 +45,7 @@
     const sameDay = d.toDateString() === now.toDateString();
     if (sameDay) return timeHM(ts);
     const y = new Date(now.getTime() - 86400000);
-    if (d.toDateString() === y.toDateString()) return '昨天';
+    if (d.toDateString() === y.toDateString()) return t('chat.yesterday');
     return `${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
   }
   function timeFull(ts) {
@@ -94,7 +96,7 @@
     };
   }
   function parseMeta(content) {
-    try { return JSON.parse(content) || {}; } catch (_) { return { name: '文件', size: 0 }; }
+    try { return JSON.parse(content) || {}; } catch (_) { return { name: t('chat.fileMeta'), size: 0 }; }
   }
   function findPeer(id) { return state.peers.find((p) => p.id === id) || null; }
   function isGroupPeerId(id) { return String(id || '').startsWith('grp:'); }
@@ -146,21 +148,21 @@
         return `<div class="list-item ${state.activePeerId === c.peer_id ? 'active' : ''}" data-peer="${escapeHtml(c.peer_id)}">
           ${avatarHtml({ nickname: name, avatar }, 40)}
           <div class="item-main">
-            <div class="item-top"><span class="item-name">${escapeHtml(name)}</span>${Number(c.is_group) ? '<span class="group-tag">群</span>' : ''}<span class="item-time">${timeList(c.last_at || Date.now())}</span></div>
+            <div class="item-top"><span class="item-name">${escapeHtml(name)}</span>${Number(c.is_group) ? `<span class="group-tag">${t('sidebar.groupTag')}</span>` : ''}<span class="item-time">${timeList(c.last_at || Date.now())}</span></div>
             <div class="item-sub">${escapeHtml(c.last_message || '')}</div>
           </div>
           ${Number(c.unread) > 0 ? `<span class="item-badge">${Number(c.unread) > 99 ? '99+' : c.unread}</span>` : ''}
         </div>`;
-      }).join('') : `<div class="empty-list">${state.search ? '没有匹配的会话' : '还没有会话<br>从「在线用户」里选一个人开始聊天'}</div>`;
+      }).join('') : `<div class="empty-list">${state.search ? t('sidebar.noMatchChat') : t('sidebar.noChat')}</div>`;
     } else {
       const peers = state.peers.filter((p) => matched(p.nickname) || matched(p.ip) || matched(p.group));
       if (!peers.length) {
-        $('listContacts').innerHTML = `<div class="empty-list">${state.search ? '没有匹配的用户' : '暂未发现局域网用户<br>点击刷新按钮重新搜索'}</div>`;
+        $('listContacts').innerHTML = `<div class="empty-list">${state.search ? t('sidebar.noMatchPeer') : t('sidebar.noPeer')}</div>`;
         return;
       }
       const groups = new Map();
       for (const p of peers) {
-        const g = p.online ? (p.group || '在线用户') : '离线';
+        const g = p.online ? (p.group || t('sidebar.defaultGroup')) : t('sidebar.offlineGroup');
         if (!groups.has(g)) groups.set(g, []);
         groups.get(g).push(p);
       }
@@ -186,18 +188,21 @@
     if (isGroup) {
       const g = findGroup(groupIdOf(state.activePeerId));
       const count = g ? (g.memberCount !== undefined ? Number(g.memberCount) : (g.members || []).length) : 0;
-      $('chatPeerAvatar').innerHTML = avatarHtml({ nickname: g ? g.name : '群聊' }, 36);
-      $('chatPeerName').textContent = (g && g.name) || '群聊';
-      $('chatPeerIp').textContent = `${count} 人在线 · ${g && Number(g.open) === 0 ? '不开放加入' : '开放群聊室'}`;
+      $('chatPeerAvatar').innerHTML = avatarHtml({ nickname: g ? g.name : t('chat.groupDefault') }, 36);
+      $('chatPeerName').textContent = (g && g.name) || t('chat.groupDefault');
+      $('chatPeerIp').textContent = t('chat.onlineCount', {
+        count,
+        open: g && Number(g.open) === 0 ? t('chat.closedRoom') : t('chat.openRoom'),
+      });
       return;
     }
     const p = findPeer(state.activePeerId) || { id: state.activePeerId, nickname: state.activePeerId, ip: '' };
     $('chatPeerAvatar').innerHTML = avatarHtml(p, 36);
     $('chatPeerName').textContent = p.nickname || p.id;
-    $('chatPeerIp').textContent = [p.ip, p.online ? '在线' : '离线'].filter(Boolean).join(' · ');
+    $('chatPeerIp').textContent = [p.ip, p.online ? t('chat.online') : t('chat.offline')].filter(Boolean).join(' · ');
   }
 
-  // ---------- 群聊室（飞秋式：组播 + 可发现 + 主动加入） ----------
+  // ---------- 群聊室（组播式：组播 + 可发现 + 主动加入） ----------
   function renderGroupList() {
     const fit = (g) => matched(g.name) || matched((g.members || []).map((m) => m.name || '').join(' '));
     const mine = state.groups.filter((g) => Number(g.joined) === 1 && fit(g));
@@ -207,27 +212,27 @@
       const count = g.memberCount !== undefined ? Number(g.memberCount) : members.length;
       const names = members.map((m) => m.name).filter(Boolean).slice(0, 3).join('、');
       const action = joined
-        ? `<button class="item-more" data-group-edit="${escapeHtml(g.id)}" title="群设置">设置</button>`
+        ? `<button class="item-more" data-group-edit="${escapeHtml(g.id)}" title="${t('chat.groupSettingsTitle')}">${t('group.settingsBtn')}</button>`
         : (Number(g.open) === 0
-          ? '<span class="item-closed">不开放</span>'
-          : `<button class="item-join" data-group-join="${escapeHtml(g.id)}">加入</button>`);
+          ? `<span class="item-closed">${t('group.closed')}</span>`
+          : `<button class="item-join" data-group-join="${escapeHtml(g.id)}">${t('group.join')}</button>`);
       return `<div class="list-item ${state.activePeerId === `grp:${g.id}` ? 'active' : ''}" data-peer="grp:${escapeHtml(g.id)}">
         ${avatarHtml({ nickname: g.name }, 40)}
         <div class="item-main">
-          <div class="item-top"><span class="item-name">${escapeHtml(g.name)}</span>${g.kind === 'feiq' ? '<span class="feiq-tag">飞秋</span>' : ''}<span class="item-time">${count} 人</span></div>
-          <div class="item-sub">${escapeHtml(names || (joined ? '暂无在线成员' : '开放加入'))}</div>
+          <div class="item-top"><span class="item-name">${escapeHtml(g.name)}</span>${g.kind === 'feiq' ? `<span class="feiq-tag">${t('group.compatTag')}</span>` : ''}<span class="item-time">${t('group.count', { count })}</span></div>
+          <div class="item-sub">${escapeHtml(names || (joined ? t('group.noMembers') : t('group.openJoin')))}</div>
         </div>
         ${action}
       </div>`;
     };
     $('listGroups').innerHTML = `
-      <div class="list-item group-new" data-group-create="1">＋ 新建群聊室</div>
-      <div class="list-item group-new" data-group-join-feiq="1">＋ 加入飞秋群（输入群号）</div>
-      <p class="group-hint">QZTIM 群聊室随上线广播公告；飞秋群是与原版飞秋互通的加密组播群，输入飞秋群号即可加入。</p>
-      <div class="list-group-title group-section">我加入的群 (${mine.length})</div>
-      ${mine.map((g) => item(g, true)).join('') || '<div class="empty-list small">还没有加入群聊室，点上方新建或在下方加入</div>'}
-      <div class="list-group-title group-section">局域网可加入的群 (${found.length})</div>
-      ${found.map((g) => item(g, false)).join('') || '<div class="empty-list small">暂未发现其它客户端创建的群<br>点「刷新」重新搜索</div>'}
+      <div class="list-item group-new" data-group-create="1">${t('group.new')}</div>
+      <div class="list-item group-new" data-group-join-feiq="1">${t('group.joinCompat')}</div>
+      <p class="group-hint">${t('group.hint', { app: t('app.title') })}</p>
+      <div class="list-group-title group-section">${t('group.mine', { count: mine.length })}</div>
+      ${mine.map((g) => item(g, true)).join('') || `<div class="empty-list small">${t('group.noJoined')}</div>`}
+      <div class="list-group-title group-section">${t('group.found', { count: found.length })}</div>
+      ${found.map((g) => item(g, false)).join('') || `<div class="empty-list small">${t('group.noFound')}</div>`}
     `;
   }
 
@@ -246,7 +251,7 @@
         .filter((id) => id && id !== myPeerId())),
     };
     const editing = !!(g && g.id);
-    $('groupModalTitle').textContent = editing ? '群聊室设置' : '新建群聊室';
+    $('groupModalTitle').textContent = editing ? t('group.settingsTitle') : t('group.newTitle');
     $('groupNameInput').value = g ? g.name : '';
     $('groupOpenInput').checked = g ? Number(g.open) !== 0 : true;
     $('groupMcastInput').value = (g && g.mcast) || '';
@@ -276,7 +281,7 @@
 
   async function joinFeiqGroupFromModal() {
     const id = $('feiqGroupIdInput').value.trim();
-    if (!/^\d+$/.test(id)) { toast('请输入纯数字的飞秋群号', 'warn'); return; }
+    if (!/^\d+$/.test(id)) { toast(t('group.digitsRequired'), 'warn'); return; }
     try {
       const g = await api.joinFeiqGroup(id);
       closeFeiqGroupModal();
@@ -287,9 +292,9 @@
       }
       state.activeTab = 'groups';
       renderSidebar();
-      toast(`已加入飞秋群 ${id}`, 'success');
+      toast(t('group.joinedToast', { id }), 'success');
       openChat(`grp:${id}`).catch(() => {});
-    } catch (err) { toast(`加入失败：${err.message}`, 'error'); }
+    } catch (err) { toast(t('group.joinFail', { err: err.message }), 'error'); }
   }
 
   function renderGroupMemberList(g) {
@@ -298,8 +303,8 @@
       <div class="member-row">
         ${avatarHtml({ nickname: m.name || m.id }, 22)}
         <span class="member-name">${escapeHtml(m.name || m.id)}</span>
-        ${m.isQztim ? '<span class="member-mark">QZTIM</span>' : '<span class="member-legacy">兼容客户端</span>'}
-      </div>`).join('') : '<div class="empty-list small">暂无在线成员</div>';
+        ${m.isQztim ? `<span class="member-mark">${t('group.mark')}</span>` : `<span class="member-legacy">${t('group.memberLegacy')}</span>`}
+      </div>`).join('') : `<div class="empty-list small">${t('group.noMembers')}</div>`;
   }
 
   function renderGroupPicker() {
@@ -310,14 +315,14 @@
         <input type="checkbox" data-member="${escapeHtml(p.id)}" ${selected.has(p.id) ? 'checked' : ''}>
         ${avatarHtml(p, 24)}
         <span class="member-name">${escapeHtml(p.nickname)}</span>
-        ${p.isLinux ? '<span class="member-mark">QZTIM（可自行加入）</span>' : ''}
+        ${p.isLinux ? `<span class="member-mark">${t('group.memberSelf', { app: t('app.title') })}</span>` : ''}
         <span class="member-ip">${escapeHtml(p.ip || '')}</span>
-      </label>`).join('') : '<div class="empty-list small">暂未发现局域网用户，先点刷新搜索</div>';
+      </label>`).join('') : `<div class="empty-list small">${t('group.noUsers')}</div>`;
   }
 
   async function saveGroup() {
     const name = $('groupNameInput').value.trim();
-    if (!name) { toast('请填写群名称', 'warn'); return; }
+    if (!name) { toast(t('group.nameRequired'), 'warn'); return; }
     const draft = state.groupDraft || { id: '', memberIds: new Set() };
     const args = {
       name,
@@ -333,9 +338,9 @@
       state.groups = await api.listGroups();
       closeGroupModal();
       renderSidebar();
-      toast(editing ? '群聊室已更新' : '群聊室已创建', 'success');
+      toast(editing ? t('group.updated') : t('group.created'), 'success');
       if (!editing) openChat(`grp:${g.id}`).catch(() => {});
-    } catch (err) { toast(`保存失败：${err.message}`, 'error'); }
+    } catch (err) { toast(t('settings.saveFail', { err: err.message }), 'error'); }
   }
 
   async function joinGroupFromList(id) {
@@ -344,30 +349,30 @@
       await api.joinGroup(id);
       state.groups = await api.listGroups();
       renderSidebar();
-      toast(`已加入「${g ? g.name : '群聊室'}」`, 'success');
+      toast(t('group.joinedRoom', { name: g ? g.name : t('chat.groupDefault') }), 'success');
       openChat(`grp:${id}`).catch(() => {});
-    } catch (err) { toast(`加入失败：${err.message}`, 'error'); }
+    } catch (err) { toast(t('group.joinFail', { err: err.message }), 'error'); }
   }
 
   async function leaveCurrentGroup() {
     const draft = state.groupDraft;
     if (!draft || !draft.id) return;
     const g = findGroup(draft.id);
-    if (!window.confirm(`确定退出「${g ? g.name : '该群聊室'}」？聊天记录会保留，之后可以重新加入。`)) return;
+    if (!window.confirm(t('group.leaveConfirm', { name: g ? g.name : t('chat.groupDefault') }))) return;
     try {
       await api.leaveGroup(draft.id);
       state.groups = await api.listGroups();
       closeGroupModal();
       renderSidebar();
-      toast('已退出群聊室', 'success');
-    } catch (err) { toast(`退出失败：${err.message}`, 'error'); }
+      toast(t('group.left'), 'success');
+    } catch (err) { toast(t('group.leaveFail', { err: err.message }), 'error'); }
   }
 
   async function removeGroup() {
     const draft = state.groupDraft;
     if (!draft || !draft.id) return;
     const g = findGroup(draft.id);
-    if (!window.confirm(`确定解散「${g ? g.name : '该群聊室'}」？群聊记录会一并删除，其它成员可在自己的界面移除该群。`)) return;
+    if (!window.confirm(t('group.deleteConfirm', { name: g ? g.name : t('chat.groupDefault') }))) return;
     try {
       await api.deleteGroup(draft.id);
       state.groups = await api.listGroups();
@@ -378,8 +383,8 @@
       }
       closeGroupModal();
       renderSidebar();
-      toast('群聊室已解散', 'success');
-    } catch (err) { toast(`解散失败：${err.message}`, 'error'); }
+      toast(t('group.deleted'), 'success');
+    } catch (err) { toast(t('group.deleteFail', { err: err.message }), 'error'); }
   }
 
   function fileCardHtml(m, meta) {
@@ -389,13 +394,13 @@
     const isMine = m.direction === 1;
     let actions;
     if (isMine) {
-      actions = `<button class="file-btn secondary" data-action="open-local" data-path="${escapeHtml(meta.localPath || '')}">打开本地文件</button><span class="file-status">已发送</span>`;
+      actions = `<button class="file-btn secondary" data-action="open-local" data-path="${escapeHtml(meta.localPath || '')}">${t('chat.openLocal')}</button><span class="file-status">${t('chat.sent')}</span>`;
     } else if (downloaded) {
-      actions = `<button class="file-btn secondary" data-action="open-local" data-path="${escapeHtml(meta.localPath || '')}">打开文件</button><span class="file-status">已下载</span>`;
+      actions = `<button class="file-btn secondary" data-action="open-local" data-path="${escapeHtml(meta.localPath || '')}">${t('chat.openFile')}</button><span class="file-status">${t('chat.downloaded')}</span>`;
     } else if (prog && !prog.done) {
       actions = `<span class="file-status" data-progress-key="${escapeHtml(key)}">${formatSize(prog.received)} / ${formatSize(prog.total || meta.size)}</span>`;
     } else {
-      actions = `<button class="file-btn" data-action="download" data-peer="${escapeHtml(m.peerId)}" data-packet="${escapeHtml(m.packetNo)}" data-file="${escapeHtml(meta.fileId || '')}" data-name="${escapeHtml(meta.name || '')}" data-size="${escapeHtml(meta.size || 0)}" data-row="${m.id}">下载</button>`;
+      actions = `<button class="file-btn" data-action="download" data-peer="${escapeHtml(m.peerId)}" data-packet="${escapeHtml(m.packetNo)}" data-file="${escapeHtml(meta.fileId || '')}" data-name="${escapeHtml(meta.name || '')}" data-size="${escapeHtml(meta.size || 0)}" data-row="${m.id}">${t('chat.download')}</button>`;
     }
     const percent = prog && prog.total ? Math.min(100, Math.round(prog.received / prog.total * 100)) : 0;
     const progress = (!downloaded && !isMine && prog && !prog.done)
@@ -403,7 +408,7 @@
     return `<div class="file-card">
       <div class="file-top">
         <div class="file-icon"><svg viewBox="0 0 24 24"><path d="M6 2h8l5 5v15H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm7 1.5V8h4.5L13 3.5z"/></svg></div>
-        <div style="min-width:0"><div class="file-name">${escapeHtml(meta.name || '文件')}</div><div class="file-size">${formatSize(meta.size)}</div></div>
+        <div style="min-width:0"><div class="file-name">${escapeHtml(meta.name || t('chat.fileMeta'))}</div><div class="file-size">${formatSize(meta.size)}</div></div>
       </div>
       <div class="file-actions">${actions}</div>
       ${progress}
@@ -421,7 +426,7 @@
     if (m.type === 'file') body = fileCardHtml(m, parseMeta(m.content));
     else if (m.type === 'system') body = `<div class="bubble" style="background:transparent;box-shadow:none;text-align:center;color:#999">${escapeHtml(m.content)}</div>`;
     else body = `<div class="bubble">${escapeHtml(m.content)}</div>`;
-    const status = mine && m.status === 'sending' ? '<span>发送中…</span>' : (mine && m.status === 'read' ? '<span>已读</span>' : '');
+    const status = mine && m.status === 'sending' ? `<span>${t('chat.sending')}</span>` : (mine && m.status === 'read' ? `<span>${t('chat.read')}</span>` : '');
     const senderLine = (!mine && m.sender) ? `<div class="msg-sender">${escapeHtml(m.sender)}</div>` : '';
     return `${sep}<div class="msg ${mine ? 'mine' : 'theirs'}" data-row="${m.id}">
       ${avatar}
@@ -434,7 +439,7 @@
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 90;
     const prev = el.scrollTop;
     el.innerHTML = state.messages.map((m, i) => messageHtml(m, state.messages[i - 1])).join('')
-      || '<div class="empty-list" style="padding-top:60px">还没有消息，打个招呼吧</div>';
+      || `<div class="empty-list" style="padding-top:60px">${t('chat.noMessages')}</div>`;
     if (keepScroll && !atBottom) el.scrollTop = prev;
     else el.scrollTop = el.scrollHeight;
   }
@@ -479,12 +484,12 @@
     const box = $('inputBox');
     const text = box.value.replace(/\s+$/, '');
     if (!text) return;
-    if (!state.activePeerId) { toast('请先选择一位用户', 'warn'); return; }
+    if (!state.activePeerId) { toast(t('chat.noPeer'), 'warn'); return; }
     try {
       await api.sendText(state.activePeerId, text);
       box.value = '';
       updateSendBtn();
-    } catch (err) { toast(`发送失败：${err.message}`, 'error'); }
+    } catch (err) { toast(t('chat.sendFail', { err: err.message }), 'error'); }
   }
 
   function updateSendBtn() {
@@ -512,7 +517,7 @@
       };
       state.conversations.unshift(conv);
     }
-    conv.last_message = m.type === 'file' ? '[文件]' : String(m.content || '').replace(/\n/g, ' ').slice(0, 80);
+    conv.last_message = m.type === 'file' ? `[${t('chat.fileMeta')}]` : String(m.content || '').replace(/\n/g, ' ').slice(0, 80);
     conv.last_at = m.at;
     if (m.direction === 0 && m.peerId !== state.activePeerId) conv.unread = Number(conv.unread || 0) + 1;
     state.conversations.sort((a, b) => (b.last_at || 0) - (a.last_at || 0));
@@ -580,7 +585,7 @@
           m.content = JSON.stringify(meta);
         }
         renderMessages(true);
-        toast(`文件已保存到 ${p.localPath}`, 'success');
+        toast(t('chat.fileSaved', { path: p.localPath }), 'success');
         break;
       }
       case 'group': {
@@ -606,6 +611,9 @@
       case 'toast':
         toast(p.text, p.level);
         break;
+      case 'locale':
+        I18n.setBundle(p);
+        break;
       default: break;
     }
   }
@@ -629,9 +637,9 @@
     renderAvatarGrid();
     const s = state.stats || {};
     const hk = state.activeHotkey || c.hotkey || DEFAULT_HOTKEY;
-    $('storageInfo').innerHTML = `消息数据库：<strong>qztim.db</strong>（SQLite）· 联系人 ${s.peers ?? '-'} 条 / 消息 ${s.messages ?? '-'} 条<br>
-      配置文件：<strong>config.json</strong>（JSON，可直接编辑）<br>两者均位于数据目录中，修改后重启应用生效。<br>
-      全局快捷键 <strong>${escapeHtml(hk)}</strong> 显示 / 隐藏主界面，可在上方修改；关闭按钮仅隐藏到托盘。`;
+    $('storageInfo').innerHTML = t('settings.storageInfo', {
+      peers: s.peers ?? '-', messages: s.messages ?? '-', hotkey: escapeHtml(hk),
+    });
   }
 
   function renderAvatarPreview() {
@@ -643,11 +651,11 @@
     if (!el || state.recordingHotkey) return; // 录制中由录制逻辑接管提示文案
     const wanted = state.config.hotkey || DEFAULT_HOTKEY;
     if (!state.activeHotkey) {
-      el.textContent = '当前没有生效的全局快捷键，可通过托盘菜单显示主界面';
+      el.textContent = t('settings.hotkeyNone');
     } else if (state.activeHotkey !== wanted) {
-      el.textContent = `当前生效：${state.activeHotkey}（${wanted} 被其它程序占用，已自动切换）`;
+      el.textContent = t('settings.hotkeyBusy', { active: state.activeHotkey, wanted });
     } else {
-      el.textContent = `当前生效：${state.activeHotkey} · 点「录制」直接按下组合键即可修改，立即生效并写入配置`;
+      el.textContent = t('settings.hotkeyActive', { active: state.activeHotkey });
     }
   }
 
@@ -671,17 +679,18 @@
   async function applyHotkey(value, silent = false) {
     let r;
     try { r = await api.updateHotkey(value); }
-    catch (err) { toast(`快捷键设置失败：${err.message}`, 'error'); return false; }
+    catch (err) { toast(t('settings.hotkeyFail', { err: err.message }), 'error'); return false; }
     if (!r.ok) {
-      toast(r.reason || '快捷键注册失败，请改用其它组合',
-        /格式|保存/.test(r.reason || '') ? 'error' : 'warn');
+      // 主进程返回的 reason 已按当前语言生成；老版本回退文案本地化
+      const reason = r.reason || t('settings.hotkeyInvalid');
+      toast(reason, /格式|保存|format|save/i.test(reason) ? 'error' : 'warn');
       return false;
     }
     state.activeHotkey = r.active || '';
     state.config.hotkey = r.value || value;
     $('cfgHotkey').value = state.config.hotkey;
     renderHotkeyStatus();
-    if (!silent) toast(`快捷键已切换为 ${state.activeHotkey}（已保存，重启后仍生效）`, 'success');
+    if (!silent) toast(t('settings.hotkeyChanged', { hk: state.activeHotkey }), 'success');
     return true;
   }
 
@@ -690,10 +699,10 @@
     state.recordingHotkey = true;
     const input = $('cfgHotkey');
     input.value = '';
-    input.placeholder = '请按下组合键…';
+    input.placeholder = t('settings.placeholderRecord');
     input.classList.add('recording');
-    $('cfgHotkeyRecord').textContent = '取消';
-    $('cfgHotkeyStatus').textContent = '正在录制：请按下含 Ctrl / Alt / Shift 的组合键（Esc 取消）';
+    $('cfgHotkeyRecord').textContent = t('settings.recording');
+    $('cfgHotkeyStatus').textContent = t('settings.recordHint');
     // 临时注销全局快捷键，否则按下当前生效的组合会被系统直接拦截
     try { await api.suspendHotkey(); } catch (_) { /* ignore */ }
     input.focus();
@@ -705,7 +714,7 @@
     const input = $('cfgHotkey');
     input.classList.remove('recording');
     input.placeholder = DEFAULT_HOTKEY;
-    $('cfgHotkeyRecord').textContent = '录制';
+    $('cfgHotkeyRecord').textContent = t('settings.record');
     if (!keepValue) input.value = state.config.hotkey || DEFAULT_HOTKEY;
     try { await api.resumeHotkey(); } catch (_) { /* ignore */ }
     renderHotkeyStatus();
@@ -729,7 +738,7 @@
   async function saveSettings() {
     const hotkeyValue = $('cfgHotkey').value.trim() || DEFAULT_HOTKEY;
     const patch = {
-      nickname: $('cfgNickname').value.trim() || state.systemUser || '用户',
+      nickname: $('cfgNickname').value.trim() || state.systemUser || t('settings.nickname'),
       group: $('cfgGroup').value.trim(),
       port: Number($('cfgPort').value) || 2425,
       encoding: $('cfgEncoding').value,
@@ -750,19 +759,19 @@
       renderHotkeyStatus();
       if (state.activePeerId) renderMessages(true);
       closeSettings();
-      toast('设置已保存', 'success');
-      if (hotkeyChanged) toast(`快捷键已切换为 ${state.activeHotkey}（已保存，重启后仍生效）`, 'success');
-      if (portChanged) toast('端口修改需重启应用后生效', 'warn');
-    } catch (err) { toast(`保存失败：${err.message}`, 'error'); }
+      toast(t('settings.saved'), 'success');
+      if (hotkeyChanged) toast(t('settings.hotkeyChanged', { hk: state.activeHotkey }), 'success');
+      if (portChanged) toast(t('settings.portRestart'), 'warn');
+    } catch (err) { toast(t('settings.saveFail', { err: err.message }), 'error'); }
   }
 
   function fileToAvatar(file) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
-      reader.onerror = () => reject(new Error('读取图片失败'));
+      reader.onerror = () => reject(new Error(t('settings.readImageFail')));
       reader.onload = () => {
         const img = new Image();
-        img.onerror = () => reject(new Error('不是有效的图片文件'));
+        img.onerror = () => reject(new Error(t('settings.invalidImage')));
         img.onload = () => {
           // 头像要塞进 UDP 广播包，压缩到尽量小的 dataURL
           for (const [size, q] of [[64, 0.62], [52, 0.55], [44, 0.5]]) {
@@ -818,24 +827,24 @@
     });
 
     $('fileBtn').addEventListener('click', async () => {
-      if (!state.activePeerId) { toast('请先选择一位用户', 'warn'); return; }
+      if (!state.activePeerId) { toast(t('chat.noPeer'), 'warn'); return; }
       try {
         const paths = await api.pickFiles();
         if (!paths.length) return;
         const r = await api.sendFiles(state.activePeerId, paths, '');
-        toast(`已发送 ${r.count} 个文件`, 'success');
-      } catch (err) { toast(`发送失败：${err.message}`, 'error'); }
+        toast(t('chat.filesCount', { count: r.count }), 'success');
+      } catch (err) { toast(t('chat.sendFail', { err: err.message }), 'error'); }
     });
 
     $('broadcastBtn').addEventListener('click', async () => {
       const text = $('inputBox').value.trim();
-      if (!text) { toast('请输入要广播的内容', 'warn'); return; }
+      if (!text) { toast(t('chat.broadcastEmpty'), 'warn'); return; }
       try {
         await api.broadcastText(text);
         $('inputBox').value = '';
         updateSendBtn();
-        toast('已向局域网广播', 'success');
-      } catch (err) { toast(`广播失败：${err.message}`, 'error'); }
+        toast(t('chat.broadcasted'), 'success');
+      } catch (err) { toast(t('chat.broadcastFail', { err: err.message }), 'error'); }
     });
 
     $('clearBtn').addEventListener('click', async () => {
@@ -846,7 +855,7 @@
       const conv = state.conversations.find((c) => c.peer_id === state.activePeerId);
       if (conv) { conv.last_message = ''; conv.unread = 0; }
       renderSidebar();
-      toast('聊天记录已清空', 'success');
+      toast(t('chat.historyCleared'), 'success');
     });
 
     $('messages').addEventListener('click', async (e) => {
@@ -854,9 +863,9 @@
       if (!btn) return;
       const action = btn.dataset.action;
       if (action === 'open-local') {
-        if (!btn.dataset.path) { toast('本地路径不可用', 'warn'); return; }
+        if (!btn.dataset.path) { toast(t('chat.noPath'), 'warn'); return; }
         const r = await api.openPath(btn.dataset.path);
-        if (r && r !== 'ok') toast(`打开失败：${r}`, 'error');
+        if (r && r !== 'ok') toast(t('chat.openFailed', { err: r }), 'error');
         return;
       }
       if (action === 'download') {
@@ -873,7 +882,7 @@
             messageId: Number(btn.dataset.row),
           });
         } catch (err) {
-          toast(`下载失败：${err.message}`, 'error');
+          toast(t('sidebar.downloadFail', { err: err.message }), 'error');
           state.fileProgress.delete(key);
           renderMessages(true);
         }
@@ -902,6 +911,10 @@
       else state.groupDraft.memberIds.delete(cb.dataset.member);
     });
 
+    $('cfgLocale').addEventListener('change', async (e) => {
+      try { await api.setLocale(e.target.value); }
+      catch (err) { toast(t('settings.saveFail', { err: err.message }), 'error'); }
+    });
     $('settingsClose').addEventListener('click', closeSettings);
     $('settingsCancel').addEventListener('click', closeSettings);
     $('settingsSave').addEventListener('click', saveSettings);
@@ -945,7 +958,7 @@
       if (e.key === 'Escape') { await stopRecordHotkey(false); return; }
       const combo = keyEventToHotkey(e);
       if (!combo) {
-        $('cfgHotkeyStatus').textContent = '还需再按一个字母 / 数字 / 功能键，且至少带一个 Ctrl / Alt / Shift';
+        $('cfgHotkeyStatus').textContent = t('settings.recordNeedKey');
         return;
       }
       $('cfgHotkey').value = combo;
@@ -965,13 +978,38 @@
   }
 
   async function doRefresh() {
-    try { await api.refreshPeers(); toast('已重新广播搜索请求', 'info'); }
+    try { await api.refreshPeers(); toast(t('status.rescanned'), 'info'); }
     catch (err) { toast(err.message, 'error'); }
   }
 
   // ---------- 启动 ----------
+  /** 语言变化后刷新动态文案（静态节点由 i18n.js 处理） */
+  function applyLocale() {
+    const appName = t('app.title');
+    $('emptyHint').innerHTML = t('app.emptyHint', { hotkey: state.activeHotkey || DEFAULT_HOTKEY });
+    $('avatarNote').innerHTML = t('settings.avatarNote');
+    $('groupOpenLabel').textContent = t('group.open', { app: appName });
+    $('groupOpenNote').textContent = t('group.openNote');
+    $('groupInviteLabel').textContent = t('group.inviteOthers');
+    $('groupInviteNote').textContent = t('group.inviteNote');
+    renderLocaleSelect();
+    if (!$('settingsModal').classList.contains('hidden')) fillSettings();
+    renderAll();
+    if (state.activePeerId) renderMessages(true);
+  }
+
+  function renderLocaleSelect() {
+    const sel = $('cfgLocale');
+    if (!sel) return;
+    sel.innerHTML = I18n.getLocales().map((l) =>
+      `<option value="${escapeHtml(l.code)}"${l.code === I18n.getLocale() ? ' selected' : ''}>${escapeHtml(l.name)}</option>`).join('');
+  }
+
   async function init() {
-    if (!api) { document.body.innerHTML = '<p style="padding:30px">无法加载本地 API，请通过 Electron 启动本应用。</p>'; return; }
+    if (!api) { document.body.innerHTML = `<p style="padding:30px">${t('status.apiMissing')}</p>`; return; }
+    // 先拉语言包，避免首屏闪中文
+    try { I18n.setBundle(await api.i18nInfo()); } catch (_) { /* 用默认语言继续 */ }
+    I18n.onChange(() => applyLocale());
     api.onEvent(handleEvent);
     bindUI();
     try {
@@ -985,23 +1023,25 @@
       state.builtinAvatars = boot.avatars || api.avatars || [];
       renderAll();
       updateSendBtn();
-      $('hintText').textContent = `本机 ${(boot.localIps || []).join(' / ') || '未获取到 IPv4'}`;
+      $('hintText').textContent = t('status.noIp');
+      if ((boot.localIps || []).length) $('hintText').textContent = boot.localIps.join(' / ');
+      applyLocale();
       await api.rendererReady(); // 补发初始化期间的缓存事件
     } catch (err) {
-      toast(`初始化失败：${err.message}`, 'error');
-      $('statusBar').textContent = '初始化失败';
+      toast(t('status.initFail', { err: err.message }), 'error');
+      $('statusBar').textContent = t('status.initError');
     }
   }
 
   init().catch((err) => {
-    console.error('[QZTIM] 界面初始化失败', err);
+    console.error('[QZTIM] UI initialization failed', err);
     const bar = document.getElementById('statusBar');
-    if (bar) bar.textContent = `初始化异常：${err.message}`;
+    if (bar) bar.textContent = t('status.initException', { err: err.message });
     const wrap = document.getElementById('toastWrap');
     if (wrap) {
       const el = document.createElement('div');
       el.className = 'toast error';
-      el.textContent = `界面初始化异常：${err.message}`;
+      el.textContent = t('status.uiException', { err: err.message });
       wrap.appendChild(el);
     }
   });

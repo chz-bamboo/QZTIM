@@ -14,7 +14,7 @@ module.exports = async function afterPack(context) {
   const version = pkg.version;
   const args = [
     exe,
-    '--set-version-string', 'FileDescription', '齐讯 QZTIM',
+    '--set-version-string', 'FileDescription', '群智讯 QZTIM',
     '--set-version-string', 'ProductName', 'QZTIM',
     '--set-version-string', 'LegalCopyright', pkg.build.copyright,
     '--set-file-version', version,

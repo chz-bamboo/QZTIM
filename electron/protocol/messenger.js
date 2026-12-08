@@ -51,7 +51,7 @@ function formatFileEntry(entry) {
 /**
  * 把 SENDMSG 的附加数据拆成 正文 / 群信息 / 附件列表。
  * 兼容两种布局：
- *   标准 IPMSG（飞秋/iptux/飞鸽）：<正文>\0<条目1>\a<条目2>\a
+ *   标准 IPMSG（IPMSG/iptux/飞鸽）：<正文>\0<条目1>\a<条目2>\a
  *   旧版 QZTIM：                  <正文>\0<条目1>\0<条目2>\0[QZTG1:...]
  */
 function parseMessageExtra(extra, hasFiles) {
@@ -166,7 +166,7 @@ class Messenger extends EventEmitter {
 
   /**
    * 发送带附件的消息。
-   * 关键：给非 QZTIM（飞秋/iptux/飞鸽）的包必须是纯标准格式
+   * 关键：给非 QZTIM（IPMSG/iptux/飞鸽）的包必须是纯标准格式
    *   <正文>\0<条目1>\a<条目2>\a
    * 不含任何私有段；group 仅在发给 QZTIM 时附加，且放在 \0 之后、附件列表之外。
    */
