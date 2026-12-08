@@ -1,0 +1,15 @@
+node_modules/
+dist/
+out/
+.smoke-data/
+.smoke-pkg-data/
+.build-tools/
+7za-real.exe
+*.db
+*.db-journal
+*.log
+.DS_Store
+.vscode/
+.idea/
+.workbuddy/
+*.tmp.js
