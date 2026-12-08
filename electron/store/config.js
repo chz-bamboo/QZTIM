@@ -45,6 +45,8 @@ const DEFAULTS = {
   broadcastAddrs: [],               // 额外广播地址（跨网段/特殊网络时手动添加）
   mcastAddr: '239.255.42.42',       // 群聊室组播地址（飞秋式群聊，发一次全群收到）
   mcastPort: 0,                     // 0 = 跟随 port；组播不通时自动降级为逐成员单播
+  feiqGroupEnabled: true,           // 飞秋原版加密群聊室（226.81.9.8 组播）收发
+  feiqMac: '',                      // 飞秋群加密 key（12 位 MAC，留空 = 自动取本机网卡 MAC）
   downloadDir: path.join(os.homedir(), 'Downloads', 'QZTIM'),
   // QZTIM_DATA_DIR 可覆盖默认数据目录（兼容旧 LANQ_DATA_DIR；便携运行 / 自动化测试用）
   dataDir: process.env.QZTIM_DATA_DIR || process.env.LANQ_DATA_DIR || defaultDataDir(),

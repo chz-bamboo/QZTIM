@@ -9,6 +9,9 @@ const {
   HEARTBEAT_INTERVAL_MS, PEER_TIMEOUT_MS, SWEEP_INTERVAL_MS,
 } = require('./constants');
 const { buildPacket, parsePacket, splitExtra, nextPacketNo, fixMisreadUtf8 } = require('./packet');
+const {
+  FEIQ_MCAST_ADDR, FEIQ_MCAST_PORT, decodeGroupMessage,
+} = require('./feiqgroup');
 
 // 计算本机所有 IPv4 接口的子网广播地址
 // Linux 上 255.255.255.255 未必能送达，必须同时发子网定向广播；Windows 同理
@@ -34,6 +37,18 @@ function localIPv4Addresses() {
     }
   }
   return list;
+}
+
+// 取本机第一个非回环网卡的 MAC（去冒号、大写），飞秋群消息用它作 blowfish key
+function localMacAddress() {
+  for (const addrs of Object.values(os.networkInterfaces())) {
+    for (const a of addrs || []) {
+      if (a.mac && a.mac !== '00:00:00:00:00:00' && !String(a.mac).startsWith('00:00:00')) {
+        return String(a.mac).replace(/[:-]/g, '').toUpperCase();
+      }
+    }
+  }
+  return '000000000000';
 }
 
 class Discovery extends EventEmitter {
@@ -64,8 +79,13 @@ class Discovery extends EventEmitter {
     this.mcastAddr = opts.mcastAddr || DEFAULT_MCAST_ADDR;
     this.mcastPort = opts.mcastPort || this.targetPort;
     this.mcastEnabled = opts.mcastEnabled !== false;
+    // 飞秋原版加密群聊室：独立组播组 226.81.9.8:2425
+    this.feiqGroupEnabled = opts.feiqGroupEnabled !== false;
+    this.feiqMac = String(opts.feiqMac || localMacAddress()).replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+    if (this.feiqMac.length !== 12) this.feiqMac = '000000000000';
 
     this.peers = new Map();
+    this.feiqMcastSocket = null;
     this.ownPacketNos = new Set();
     this.ownPacketQueue = [];
     this.sockets = [];
@@ -160,6 +180,7 @@ class Discovery extends EventEmitter {
       this.filePort = this.bindPort;
     }
     await this.startMulticast();
+    await this.startFeiqGroupMulticast();
     this.running = true;
     this.emit('listening', { port: this.bindPort, ports: this.sockets.map((s) => s.__port), addresses: localIPv4Addresses() });
 
@@ -197,6 +218,46 @@ class Discovery extends EventEmitter {
     this.emit('debug', '群聊组播不可用，改用单播兜底');
   }
 
+  /**
+   * 加入飞秋原版群聊室组播 226.81.9.8:2425。
+   * 飞秋自己独占 2425，这里用 reuseAddr 绑定同一端口；Windows 上若仍失败则仅保留发送能力，
+   * 接收降级（可在设置里退出飞秋后重试）。
+   */
+  async startFeiqGroupMulticast() {
+    if (!this.feiqGroupEnabled) return;
+    const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    sock.on('message', (buf, rinfo) => {
+      const msg = decodeGroupMessage(buf);
+      if (msg) this.emit('feiq-group-message', msg, rinfo);
+    });
+    sock.on('error', (err) => this.emit('debug', `飞秋群组播 socket: ${err.message}`));
+    try {
+      await this.bindSocket(sock, FEIQ_MCAST_PORT);
+      sock.addMembership(FEIQ_MCAST_ADDR);
+      this.feiqMcastSocket = sock;
+      this.emit('debug', `飞秋群组播已加入 ${FEIQ_MCAST_ADDR}:${FEIQ_MCAST_PORT} MAC=${this.feiqMac}`);
+    } catch (err) {
+      // 绑定失败不影响其它功能：仍可用 sockets[0] 发飞秋群消息
+      try { sock.close(); } catch (_) { /* ignore */ }
+      this.emit('debug', `飞秋群组播监听不可用（飞秋可能占用 2425）：${err.message}`);
+    }
+  }
+
+  /** 发送飞秋原版群消息（组播），buf 为 buildGroupPacket 的结果 */
+  sendFeiqGroup(buf) {
+    const sock = this.feiqMcastSocket || this.socket;
+    if (!sock) return false;
+    try {
+      sock.send(buf, FEIQ_MCAST_PORT, FEIQ_MCAST_ADDR, (err) => {
+        if (err) this.emit('send-error', { addr: FEIQ_MCAST_ADDR, err });
+      });
+      return true;
+    } catch (err) {
+      this.emit('send-error', { addr: FEIQ_MCAST_ADDR, err });
+      return false;
+    }
+  }
+
   stop() {
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
@@ -207,6 +268,11 @@ class Discovery extends EventEmitter {
       try { this.mcastSocket.dropMembership(this.mcastAddr); } catch (_) { /* ignore */ }
       try { this.mcastSocket.close(); } catch (_) { /* ignore */ }
       this.mcastSocket = null;
+    }
+    if (this.feiqMcastSocket) {
+      try { this.feiqMcastSocket.dropMembership(FEIQ_MCAST_ADDR); } catch (_) { /* ignore */ }
+      try { this.feiqMcastSocket.close(); } catch (_) { /* ignore */ }
+      this.feiqMcastSocket = null;
     }
     for (const s of this.sockets) {
       try { s.close(); } catch (_) { /* ignore */ }

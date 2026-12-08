@@ -102,6 +102,7 @@ class Store {
     ensureColumn('groups', 'origin', "origin TEXT DEFAULT ''");
     ensureColumn('groups', 'updated_at', 'updated_at INTEGER DEFAULT 0');
     ensureColumn('group_members', 'legacy', 'legacy INTEGER DEFAULT 0');
+    ensureColumn('groups', 'kind', "kind TEXT DEFAULT 'qztim'"); // qztim | feiq（飞秋原版加密群）
     // 启动时把历史联系人置为离线，等待广播刷新
     this.db.run('UPDATE peers SET online = 0');
     this.scheduleSave();
@@ -311,6 +312,19 @@ class Store {
 
   setRoomJoined(id, joined) {
     this.run('UPDATE groups SET joined = ?, updated_at = ? WHERE id = ?', [joined ? 1 : 0, Date.now(), id]);
+    return this.getGroup(id);
+  }
+
+  /** 登记飞秋原版群聊室（group id 为十进制群号），重复收到只更新名称 */
+  upsertFeiqGroup(id, name) {
+    if (!id) return null;
+    const existing = this.getGroup(id);
+    if (existing) {
+      this.run('UPDATE groups SET name = ?, updated_at = ? WHERE id = ?', [name || existing.name, Date.now(), id]);
+    } else {
+      this.run(`INSERT INTO groups (id, name, owner, created_at, open, mcast, joined, origin, updated_at, kind)
+        VALUES (?, ?, '', ?, 1, '', 1, '', ?, 'feiq')`, [id, name || `飞秋群 ${id}`, Date.now(), Date.now()]);
+    }
     return this.getGroup(id);
   }
 

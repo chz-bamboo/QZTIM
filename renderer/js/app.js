@@ -214,7 +214,7 @@
       return `<div class="list-item ${state.activePeerId === `grp:${g.id}` ? 'active' : ''}" data-peer="grp:${escapeHtml(g.id)}">
         ${avatarHtml({ nickname: g.name }, 40)}
         <div class="item-main">
-          <div class="item-top"><span class="item-name">${escapeHtml(g.name)}</span><span class="item-time">${count} 人</span></div>
+          <div class="item-top"><span class="item-name">${escapeHtml(g.name)}</span>${g.kind === 'feiq' ? '<span class="feiq-tag">飞秋</span>' : ''}<span class="item-time">${count} 人</span></div>
           <div class="item-sub">${escapeHtml(names || (joined ? '暂无在线成员' : '开放加入'))}</div>
         </div>
         ${action}
@@ -222,7 +222,8 @@
     };
     $('listGroups').innerHTML = `
       <div class="list-item group-new" data-group-create="1">＋ 新建群聊室</div>
-      <p class="group-hint">群聊室随上线广播公告；局域网内其它 QZTIM 用户可搜索并主动加入，群消息用组播发一次全群收到。</p>
+      <div class="list-item group-new" data-group-join-feiq="1">＋ 加入飞秋群（输入群号）</div>
+      <p class="group-hint">QZTIM 群聊室随上线广播公告；飞秋群是与原版飞秋互通的加密组播群，输入飞秋群号即可加入。</p>
       <div class="list-group-title group-section">我加入的群 (${mine.length})</div>
       ${mine.map((g) => item(g, true)).join('') || '<div class="empty-list small">还没有加入群聊室，点上方新建或在下方加入</div>'}
       <div class="list-group-title group-section">局域网可加入的群 (${found.length})</div>
@@ -261,6 +262,34 @@
   function closeGroupModal() {
     state.groupDraft = null;
     $('groupModal').classList.add('hidden');
+  }
+
+  function openFeiqGroupModal() {
+    $('feiqGroupIdInput').value = '';
+    $('feiqGroupModal').classList.remove('hidden');
+    $('feiqGroupIdInput').focus();
+  }
+
+  function closeFeiqGroupModal() {
+    $('feiqGroupModal').classList.add('hidden');
+  }
+
+  async function joinFeiqGroupFromModal() {
+    const id = $('feiqGroupIdInput').value.trim();
+    if (!/^\d+$/.test(id)) { toast('请输入纯数字的飞秋群号', 'warn'); return; }
+    try {
+      const g = await api.joinFeiqGroup(id);
+      closeFeiqGroupModal();
+      if (g) {
+        const i = state.groups.findIndex((x) => x.id === g.id);
+        if (i >= 0) state.groups[i] = { ...state.groups[i], ...g };
+        else state.groups.unshift(g);
+      }
+      state.activeTab = 'groups';
+      renderSidebar();
+      toast(`已加入飞秋群 ${id}`, 'success');
+      openChat(`grp:${id}`).catch(() => {});
+    } catch (err) { toast(`加入失败：${err.message}`, 'error'); }
   }
 
   function renderGroupMemberList(g) {
@@ -773,6 +802,7 @@
         if (edit) { openGroupModal(edit.dataset.groupEdit); return; }
         const join = e.target.closest('[data-group-join]');
         if (join) { joinGroupFromList(join.dataset.groupJoin); return; }
+        if (e.target.closest('[data-group-join-feiq]')) { openFeiqGroupModal(); return; }
         if (e.target.closest('[data-group-create]')) { openGroupModal(); return; }
         const item = e.target.closest('[data-peer]');
         if (item) openChat(item.dataset.peer).catch((err) => toast(err.message, 'error'));
@@ -860,6 +890,11 @@
     $('groupSaveBtn').addEventListener('click', saveGroup);
     $('groupDeleteBtn').addEventListener('click', removeGroup);
     $('groupLeaveBtn').addEventListener('click', leaveCurrentGroup);
+    $('feiqGroupModalClose').addEventListener('click', closeFeiqGroupModal);
+    $('feiqGroupCancelBtn').addEventListener('click', closeFeiqGroupModal);
+    $('feiqGroupModal').addEventListener('click', (e) => { if (e.target === $('feiqGroupModal')) closeFeiqGroupModal(); });
+    $('feiqGroupJoinBtn').addEventListener('click', joinFeiqGroupFromModal);
+    $('feiqGroupIdInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinFeiqGroupFromModal(); });
     $('groupMemberPicker').addEventListener('change', (e) => {
       const cb = e.target.closest('[data-member]');
       if (!cb || !state.groupDraft) return;

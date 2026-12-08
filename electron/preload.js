@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('qztim', {
   joinGroup: (id) => ipcRenderer.invoke('group:join', id),
   leaveGroup: (id) => ipcRenderer.invoke('group:leave', id),
   deleteGroup: (id) => ipcRenderer.invoke('group:delete', id),
+  joinFeiqGroup: (id) => ipcRenderer.invoke('group:join-feiq', id),
   downloadFile: (args) => ipcRenderer.invoke('file:download', args),
   openPath: (p) => ipcRenderer.invoke('file:open', p),
   pickFiles: () => ipcRenderer.invoke('dialog:pick-files'),

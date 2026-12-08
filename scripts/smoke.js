@@ -133,6 +133,17 @@ async function main() {
     state.groupPicker = Number(await cdpEvaluate(page.webSocketDebuggerUrl,
       `document.querySelectorAll('#groupMemberPicker .member-option').length`)) || 0;
     await cdpEvaluate(page.webSocketDebuggerUrl, `document.getElementById('groupCancelBtn').click()`);
+
+    // 飞秋群：加入入口存在 → 调用 API 加入 → 校验 kind=feiq → 清理
+    state.feiqEntry = await cdpEvaluate(page.webSocketDebuggerUrl,
+      `!!document.querySelector('#listGroups [data-group-join-feiq]')`);
+    const fgid = await cdpEvaluate(page.webSocketDebuggerUrl,
+      `window.qztim.joinFeiqGroup('332464220').then(g => g && g.kind).then(() => '332464220')`, true);
+    const fg = await cdpEvaluate(page.webSocketDebuggerUrl,
+      `window.qztim.listGroups().then(gs => gs.find(g => g.id === '332464220')).then(g => g ? g.kind : null)`, true);
+    state.feiqGroupOk = !!fgid && fg === 'feiq';
+    await cdpEvaluate(page.webSocketDebuggerUrl,
+      `window.qztim.deleteGroup('332464220').then(() => true)`, true);
     await cdpEvaluate(page.webSocketDebuggerUrl, `document.querySelector('.rail-item[data-view="chats"]').click()`);
   } catch (_) { state.avatars = 0; }
 
@@ -143,6 +154,7 @@ async function main() {
     && state.hotkeyUpdate.value === 'Ctrl+Alt+K'
     && state.groupsPanel === true && state.groupOk === true
     && state.groupListNew === true && state.groupModalOpen === true
+    && state.feiqEntry === true && state.feiqGroupOk === true
     && state.railItems >= 3 && state.chatPanel
     && state.settingsPanel && state.avatarRendered
     && !!state.status && !state.status.includes('正在初始化') && !state.status.includes('失败');

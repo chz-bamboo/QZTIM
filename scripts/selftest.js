@@ -23,6 +23,8 @@ const iconv = require('iconv-lite');
 const { Discovery, parsePeerExtra } = require('../electron/protocol/discovery');
 const { Messenger, parseFileEntry, formatFileEntry, groupSegment, parseGroupSegment } = require('../electron/protocol/messenger');
 const { FileTransfer } = require('../electron/protocol/filetransfer');
+const { Blowfish, encryptCBC, decryptCBC } = require('../electron/protocol/blowfish');
+const FG = require('../electron/protocol/feiqgroup');
 const { Store } = require('../electron/store/db');
 const { loadConfig, saveConfig } = require('../electron/store/config');
 const {
@@ -170,6 +172,49 @@ async function main() {
     stores.push(s);
   });
 
+  await test('Blowfish 官方向量 + 飞秋 CBC（MAC 作 key）', () => {
+    const hx = (s) => Buffer.from(s, 'hex');
+    // Eric Young / 标准 Blowfish 测试向量
+    const vectors = [
+      ['0000000000000000', '0000000000000000', '4ef997456198dd78'],
+      ['ffffffffffffffff', 'ffffffffffffffff', '51866fd5b85ecb8a'],
+      ['3000000000000000', '1000000000000001', '7d856f9a613063f2'],
+      ['4242424242424242', '2424242424242424', '88244d594c6555d6'],
+    ];
+    for (const [k, p, exp] of vectors) {
+      const bf = new Blowfish(hx(k));
+      const b = hx(p);
+      bf.encryptBlock(b, 0);
+      assert.strictEqual(b.toString('hex'), exp, `Blowfish 向量 ${k}/${p} 不符`);
+    }
+    const key = Buffer.from('080027090471', 'ascii');
+    const plain = Buffer.from('QUNMSGMARK#13D1005C_1#test123{*}', 'utf8');
+    const enc = encryptCBC(plain, key);
+    assert.strictEqual(enc.length % 8, 0, '密文长度应为 8 的倍数');
+    assert.strictEqual(decryptCBC(enc, key).toString('utf8'), plain.toString('utf8'));
+  });
+
+  await test('飞秋原版群：群号换算与加密包往返', () => {
+    assert.strictEqual(FG.groupIdToHex('332464220'), '13D1005C');
+    assert.strictEqual(FG.groupIdToDec('13D1005C'), '332464220');
+    assert.strictEqual(FG.groupIdToHex('13d1005c'), '13D1005C');
+    const plain = FG.buildGroupPlaintext('13D1005C', 'test123', 1);
+    assert.strictEqual(plain, 'QUNMSGMARK#13D1005C_1#test123{*}');
+    const buf = FG.buildGroupPacket({
+      packetNo: '1466349191', user: 'vitrual', host: 'VB',
+      mac: '080027090471', plaintext: plain,
+    });
+    const parsed = FG.parseGroupPacket(buf);
+    assert.ok(parsed, '飞秋群包应能解析');
+    assert.strictEqual(parsed.mac, '080027090471');
+    assert.strictEqual(parsed.cmd, FG.FEIQ_GROUP_CMD);
+    const msg = FG.decodeGroupMessage(buf);
+    assert.strictEqual(msg.groupIdDec, '332464220');
+    assert.strictEqual(msg.text, 'test123');
+    // 密文里不应出现明文群号或正文
+    assert.strictEqual(buf.toString('latin1').includes('test123'), false, '群消息正文必须加密');
+  });
+
   await test('IPMSG 包编解码（GBK 中文 + 附加数据含冒号）', () => {
     const buf = buildPacket({
       packetNo: 123456, user: '测试用户', host: 'ubuntu',
@@ -300,6 +345,36 @@ async function main() {
     assert.strictEqual(peerOnB.nickname, '爱丽丝');
     const peerOnA = await withTimeout(gotOnA, 2000, 'A 收到 B 的 ANSENTRY');
     assert.strictEqual(peerOnA.user, 'bob');
+  });
+
+  await test('飞秋群真实组播：加密包经 UDP 组播送达并解密出群号', async () => {
+    const MC = '239.255.99.99';       // 独立组播组，避免与飞秋 226.81.9.8:2425 冲突
+    const PORT = 24350;
+    const GID = '332464220';
+    const MAC = '080027090471';
+    const text = 'qztim-groupe-' + Date.now();
+    const rx = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    await new Promise((res, rej) => { rx.once('error', rej); rx.bind(PORT, '0.0.0.0', res); });
+    rx.addMembership(MC);
+    const got = new Promise((resolve) => {
+      rx.on('message', (buf) => {
+        const m = FG.decodeGroupMessage(buf);
+        if (m && m.groupIdDec === GID && m.text === text) resolve(m);
+      });
+    });
+    await new Promise((r) => setTimeout(r, 100));
+    const tx = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    const plain = FG.buildGroupPlaintext(FG.groupIdToHex(GID), text, 1);
+    const buf = FG.buildGroupPacket({ packetNo: String(Date.now()), user: 'tester', host: 'pc', mac: MAC, plaintext: plain });
+    await new Promise((res, rej) => {
+      tx.once('error', rej);
+      tx.bind(0, () => tx.send(buf, PORT, MC, (e) => e ? rej(e) : res()));
+    });
+    const m = await withTimeout(got, 3000, '飞秋群组播消息');
+    assert.strictEqual(m.groupIdDec, GID);
+    assert.strictEqual(m.text, text);
+    assert.strictEqual(m.mac, MAC);
+    rx.close(); tx.close();
   });
 
   await test('端口占用兼容模式：备用端口发包 + 旁听协议端口', async () => {

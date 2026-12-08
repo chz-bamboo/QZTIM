@@ -237,6 +237,7 @@ input, textarea, select { font-family: inherit; }
 .item-more { flex: none; border: 0; background: transparent; color: var(--text-sub); font-size: 11.5px; padding: 3px 6px; border-radius: 4px; cursor: pointer; }
 .item-more:hover { background: #e6e9ec; color: var(--green); }
 .group-tag { display: inline-block; margin-left: 6px; padding: 1px 5px; border-radius: 3px; background: #e6f4ec; color: #1a7f47; font-size: 10px; font-weight: 600; vertical-align: middle; }
+.feiq-tag { display: inline-block; margin-left: 6px; padding: 1px 5px; border-radius: 3px; background: #fff1e6; color: #c96a1a; font-size: 10px; font-weight: 600; vertical-align: middle; }
 .msg-sender { font-size: 11.5px; color: #8a8a90; margin-bottom: 3px; }
 
 /* ---------- 飞秋式群聊室 ---------- */

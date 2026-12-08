@@ -10,6 +10,10 @@ const { Messenger } = require('./protocol/messenger');
 const { FileTransfer } = require('./protocol/filetransfer');
 const { CMD, DEFAULT_MCAST_ADDR } = require('./protocol/constants');
 const { nextPacketNo } = require('./protocol/packet');
+const {
+  FEIQ_MCAST_ADDR, groupIdToHex, groupIdToDec,
+  buildGroupPlaintext, buildGroupPacket,
+} = require('./protocol/feiqgroup');
 
 // 探测端口是否可用于 TCP 监听（Windows 上原版飞秋常占用 2425）
 function probePort(port) {
@@ -80,6 +84,8 @@ class AppCore extends EventEmitter {
       rooms: this.broadcastRooms(),
       mcastAddr: c.mcastAddr || DEFAULT_MCAST_ADDR,
       mcastPort: c.mcastPort || c.port,
+      feiqMac: c.feiqMac || '',
+      feiqGroupEnabled: c.feiqGroupEnabled !== false,
     });
     this.messenger = new Messenger(this.discovery, { encoding: c.encoding, port: c.port });
     this.fileTransfer = new FileTransfer({
@@ -137,6 +143,8 @@ class AppCore extends EventEmitter {
       this.emitUI('toast', { level: 'warn', text: `网络: ${err.message}` });
     });
     this.discovery.on('debug', (msg) => this.emit('debug', msg));
+    // 飞秋原版群消息（226.81.9.8 加密组播）
+    this.discovery.on('feiq-group-message', (msg) => this.onFeiqGroupMessage(msg));
     this.discovery.on('send-error', ({ addr, err }) => {
       // 某些网卡不允许定向广播/组播，忽略即可（群消息还有单播兜底）
       this.emit('debug', `send ${addr}: ${err.message}`);
@@ -251,6 +259,70 @@ class AppCore extends EventEmitter {
     }
   }
 
+  // ---- 飞秋原版加密群聊室（226.81.9.8 组播 + blowfish） ----
+  isFeiqGroup(groupId) {
+    const g = this.store.getGroup(groupId);
+    return !!(g && g.kind === 'feiq');
+  }
+
+  /** 收到飞秋群消息：自动登记群、按包号去重、写入会话 */
+  onFeiqGroupMessage(msg) {
+    if (!msg || !msg.groupIdDec) return;
+    const groupId = msg.groupIdDec;
+    if (this.isDuplicateGroupPacket(`feiq:${msg.packetNo}`)) return;
+    const g = this.store.upsertFeiqGroup(groupId, `飞秋群 ${groupId}`);
+    if (!g) return;
+    this.publishGroupList();
+    // 只接收我已加入的飞秋群，避免陌生群刷屏；默认收到即自动加入便于直接验证
+    const sender = msg.user || msg.host || msg.mac;
+    this.recordMessage({
+      peerId: `grp:${groupId}`, direction: 0, type: 'text', content: msg.text,
+      packetNo: Number(msg.packetNo) || 0, status: 'sent', sender, at: Date.now(),
+    });
+  }
+
+  /** 主动加入 / 登记一个飞秋群（群号为飞秋 UI 显示的十进制，如 332464220） */
+  joinFeiqGroup(groupId) {
+    const id = String(groupId == null ? '' : groupId).trim();
+    if (!/^\d+$/.test(id)) throw new Error('飞秋群号应为纯数字，例如 332464220');
+    const hex = groupIdToHex(id);
+    const g = this.store.upsertFeiqGroup(id, `飞秋群 ${id}`);
+    this.store.setRoomJoined(id, true);
+    this.publishGroupList();
+    return { ...this.getGroup(id), hex };
+  }
+
+  /** 向飞秋群发加密组播消息 */
+  sendFeiqGroupText(groupId, text) {
+    const id = String(groupId == null ? '' : groupId).trim();
+    const hex = groupIdToHex(id);
+    if (!hex) throw new Error('无效的飞秋群号');
+    const mac = this.discovery.feiqMac || '000000000000';
+    const packetNo = nextPacketNo();
+    const seq = this.feiqSeq();
+    // 飞秋各版本对群号字段进制不一致（有_hex/有十进制），两种形式都发一遍提高兼容性；
+    // 两种包用不同包号，接收端各按自己群号展示，不会重复到同一群。
+    const variants = [...new Set([hex, id])];
+    let ok = false;
+    for (const gidField of variants) {
+      const plain = buildGroupPlaintext(gidField, text, seq, '*');
+      const buf = buildGroupPacket({
+        packetNo: nextPacketNo(), user: this.config.user, host: this.config.host, mac, plaintext: plain,
+      });
+      ok = this.discovery.sendFeiqGroup(buf) || ok;
+    }
+    const rec = this.recordMessage({
+      peerId: `grp:${id}`, direction: 1, type: 'text', content: text,
+      packetNo, status: ok ? 'sent' : 'failed', sender: this.config.nickname, at: Date.now(),
+    });
+    return { id: rec, packetNo, ok };
+  }
+
+  feiqSeq() {
+    this._feiqSeq = (this._feiqSeq || 0) + 1;
+    return this._feiqSeq;
+  }
+
   bootstrap() {
     return {
       config: this.config,
@@ -323,7 +395,9 @@ class AppCore extends EventEmitter {
 
   sendText(peerId, text) {
     if (this.store.isGroupPeerId(peerId)) {
-      return this.sendGroupText(this.store.groupIdOf(peerId), text);
+      const gid = this.store.groupIdOf(peerId);
+      if (this.isFeiqGroup(gid)) return this.sendFeiqGroupText(gid, text);
+      return this.sendGroupText(gid, text);
     }
     const peer = this.getPeer(peerId);
     if (!peer || !peer.ip) throw new Error('对方不在线或地址未知');

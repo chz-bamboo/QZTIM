@@ -228,6 +228,7 @@ register('group:update', (id, patch) => core.updateGroup(id, patch || {}));
 register('group:join', (id) => core.joinGroup(id));
 register('group:leave', (id) => core.leaveGroup(id));
 register('group:delete', (id) => core.deleteGroup(id));
+register('group:join-feiq', (id) => core.joinFeiqGroup(id));
 register('file:download', (args) => core.downloadFile(args));
 register('file:open', async (p) => {
   if (!p) return '路径为空';
